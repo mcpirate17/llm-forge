@@ -147,16 +147,16 @@ fn open_owned_record(path: &Path, deadline: std::time::Instant) -> anyhow::Resul
         metadata.is_file() && metadata.len() <= 4 * 1024 * 1024,
         "owned record database exceeds limit"
     );
-    let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    connection.set_limit(Limit::SQLITE_LIMIT_LENGTH, 4 * 1024 * 1024);
-    connection.set_limit(Limit::SQLITE_LIMIT_SQL_LENGTH, 64 * 1024);
-    connection.set_limit(Limit::SQLITE_LIMIT_COLUMN, 64);
-    connection.set_limit(Limit::SQLITE_LIMIT_EXPR_DEPTH, 100);
-    connection.set_limit(Limit::SQLITE_LIMIT_VDBE_OP, 100_000);
-    connection.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0);
-    connection.set_limit(Limit::SQLITE_LIMIT_WORKER_THREADS, 0);
+    let mut connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    connection.set_limit(Limit::SQLITE_LIMIT_LENGTH, 4 * 1024 * 1024)?;
+    connection.set_limit(Limit::SQLITE_LIMIT_SQL_LENGTH, 64 * 1024)?;
+    connection.set_limit(Limit::SQLITE_LIMIT_COLUMN, 64)?;
+    connection.set_limit(Limit::SQLITE_LIMIT_EXPR_DEPTH, 100)?;
+    connection.set_limit(Limit::SQLITE_LIMIT_VDBE_OP, 100_000)?;
+    connection.set_limit(Limit::SQLITE_LIMIT_ATTACHED, 0)?;
+    connection.set_limit(Limit::SQLITE_LIMIT_WORKER_THREADS, 0)?;
     connection.busy_timeout(std::time::Duration::from_millis(250))?;
-    connection.progress_handler(10_000, Some(move || std::time::Instant::now() >= deadline));
+    connection.progress_handler(10_000, Some(move || std::time::Instant::now() >= deadline))?;
     connection.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;")?;
     let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     ensure!(

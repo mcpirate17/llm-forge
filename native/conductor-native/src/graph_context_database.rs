@@ -8,10 +8,7 @@ use std::ops::Deref;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const MAX_DB_BYTES: u64 = 4 * 1024 * 1024 * 1024;
@@ -23,31 +20,29 @@ pub struct Reader {
     connection: Connection,
     anchor: File,
     path: PathBuf,
-    deadline: Cell<Option<Instant>>,
     guards: Cell<usize>,
-    exhausted: Arc<AtomicBool>,
+    budget: Arc<Mutex<Option<QueryBudget>>>,
 }
 
-pub struct QueryScope<'a> {
-    connection: &'a Connection,
-    deadline: &'a Cell<Option<Instant>>,
-    guards: &'a Cell<usize>,
-    exhausted: &'a AtomicBool,
+struct QueryBudget {
+    deadline: Instant,
+    remaining: u64,
 }
+
+pub struct QueryScope<'a>(&'a Reader);
 impl Deref for QueryScope<'_> {
     type Target = Connection;
     fn deref(&self) -> &Connection {
-        self.connection
+        &self.0.connection
     }
 }
 impl Drop for QueryScope<'_> {
     fn drop(&mut self) {
-        let remaining = self.guards.get() - 1;
-        self.guards.set(remaining);
+        let reader = self.0;
+        let remaining = reader.guards.get() - 1;
+        reader.guards.set(remaining);
         if remaining == 0 {
-            self.connection.progress_handler(0, None::<fn() -> bool>);
-            self.deadline.set(None);
-            self.exhausted.store(false, Ordering::Relaxed);
+            *reader.budget.lock().expect("graph query budget poisoned") = None;
         }
     }
 }
@@ -71,18 +66,32 @@ impl Reader {
             .context("open graph database anchor")?;
         validate(&anchor.metadata()?)?;
         verify(&path, &anchor)?;
-        let connection = Connection::open_with_flags(
+        let mut connection = Connection::open_with_flags(
             &path,
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
         )
         .context("open graph database read-only")?;
+        let budget = Arc::new(Mutex::new(None::<QueryBudget>));
+        let active = Arc::clone(&budget);
+        connection.progress_handler(
+            INTERVAL as i32,
+            Some(move || {
+                let Ok(mut active) = active.lock() else {
+                    return true;
+                };
+                let Some(budget) = active.as_mut() else {
+                    return false;
+                };
+                budget.remaining = budget.remaining.saturating_sub(1);
+                budget.remaining == 0 || Instant::now() >= budget.deadline
+            }),
+        )?;
         let reader = Self {
             connection,
             anchor,
             path,
-            deadline: Cell::new(None),
             guards: Cell::new(0),
-            exhausted: Arc::new(AtomicBool::new(false)),
+            budget,
         };
         reader.verify()?;
         {
@@ -90,10 +99,10 @@ impl Reader {
             scope.busy_timeout(Duration::from_millis(250))?;
             scope.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
             scope.set_db_config(DbConfig::SQLITE_DBCONFIG_TRUSTED_SCHEMA, false)?;
-            scope.set_limit(Limit::SQLITE_LIMIT_LENGTH, 4 * 1024 * 1024);
-            scope.set_limit(Limit::SQLITE_LIMIT_SQL_LENGTH, 64 * 1024);
-            scope.set_limit(Limit::SQLITE_LIMIT_COLUMN, 256);
-            scope.set_limit(Limit::SQLITE_LIMIT_EXPR_DEPTH, 128);
+            scope.set_limit(Limit::SQLITE_LIMIT_LENGTH, 4 * 1024 * 1024)?;
+            scope.set_limit(Limit::SQLITE_LIMIT_SQL_LENGTH, 64 * 1024)?;
+            scope.set_limit(Limit::SQLITE_LIMIT_COLUMN, 256)?;
+            scope.set_limit(Limit::SQLITE_LIMIT_EXPR_DEPTH, 128)?;
             scope.execute_batch(
                 "PRAGMA query_only=ON; PRAGMA cache_size=-2048; PRAGMA temp_store=FILE;",
             )?;
@@ -111,9 +120,14 @@ impl Reader {
         verify(&self.path, &self.anchor)
     }
     pub fn operation(&self) -> Result<QueryScope<'_>> {
-        if let Some(deadline) = self.deadline.get() {
+        if let Some(budget) = self
+            .budget
+            .lock()
+            .expect("graph query budget poisoned")
+            .as_ref()
+        {
             ensure!(
-                Instant::now() < deadline && !self.exhausted.load(Ordering::Relaxed),
+                Instant::now() < budget.deadline && budget.remaining > 0,
                 "graph query operation budget exhausted"
             );
             let count = self
@@ -122,12 +136,7 @@ impl Reader {
                 .checked_add(1)
                 .context("graph query guard count overflow")?;
             self.guards.set(count);
-            return Ok(QueryScope {
-                connection: &self.connection,
-                deadline: &self.deadline,
-                guards: &self.guards,
-                exhausted: &self.exhausted,
-            });
+            return Ok(QueryScope(self));
         }
         self.query_scope(Instant::now() + Duration::from_secs(2), 20_000_000)
     }
@@ -140,28 +149,12 @@ impl Reader {
             deadline > Instant::now() && max_vm_ops >= INTERVAL,
             "invalid graph query deadline or operation budget"
         );
-        let mut remaining = max_vm_ops / INTERVAL;
-        self.exhausted.store(false, Ordering::Relaxed);
-        let exhausted = Arc::clone(&self.exhausted);
-        self.connection.progress_handler(
-            INTERVAL as i32,
-            Some(move || {
-                remaining = remaining.saturating_sub(1);
-                let stop = remaining == 0 || Instant::now() >= deadline;
-                if stop {
-                    exhausted.store(true, Ordering::Relaxed);
-                }
-                stop
-            }),
-        );
-        self.deadline.set(Some(deadline));
+        *self.budget.lock().expect("graph query budget poisoned") = Some(QueryBudget {
+            deadline,
+            remaining: max_vm_ops / INTERVAL,
+        });
         self.guards.set(1);
-        Ok(QueryScope {
-            connection: &self.connection,
-            deadline: &self.deadline,
-            guards: &self.guards,
-            exhausted: &self.exhausted,
-        })
+        Ok(QueryScope(self))
     }
 }
 

@@ -29,12 +29,12 @@ impl Writer {
         validate(&anchor.metadata()?, true)?;
         verify_identity(&path, &anchor)?;
         sidecars(&path)?;
-        let connection = Connection::open_with_flags(
+        let mut connection = Connection::open_with_flags(
             &path,
             OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NOFOLLOW,
         )?;
         verify_identity(&path, &anchor)?;
-        configure(&connection, true)?;
+        configure(&mut connection, true)?;
         reject_index_triggers(&connection)?;
         Ok(Self {
             connection,
@@ -153,7 +153,7 @@ fn inspect_sidecar(mut metadata: impl FnMut() -> std::io::Result<Metadata>) -> R
     anyhow::bail!("notes database sidecar is busy changing; retry")
 }
 
-fn configure(connection: &Connection, writable: bool) -> Result<()> {
+fn configure(connection: &mut Connection, writable: bool) -> Result<()> {
     connection.busy_timeout(Duration::from_millis(250))?;
     connection.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
     connection.set_limit(
@@ -163,7 +163,7 @@ fn configure(connection: &Connection, writable: bool) -> Result<()> {
         } else {
             4 * 1024 * 1024
         },
-    );
+    )?;
     connection.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA cache_size=-2048;")?;
     if writable {
         let page_size: u64 = connection.query_row("PRAGMA page_size", [], |row| row.get(0))?;
@@ -176,7 +176,7 @@ fn configure(connection: &Connection, writable: bool) -> Result<()> {
         connection.execute_batch("PRAGMA query_only=ON;")?;
     }
     let deadline = Instant::now() + Duration::from_secs(if writable { 30 } else { 2 });
-    connection.progress_handler(1000, Some(move || Instant::now() >= deadline));
+    connection.progress_handler(1000, Some(move || Instant::now() >= deadline))?;
     Ok(())
 }
 
@@ -244,7 +244,7 @@ pub(super) fn open_search(path: &Path) -> Result<Option<Connection>> {
     validate(&meta, false)?;
     let path = checked_path(path)?;
     sidecars(&path)?;
-    let connection = Connection::open_with_flags(
+    let mut connection = Connection::open_with_flags(
         &path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
     )?;
@@ -254,7 +254,7 @@ pub(super) fn open_search(path: &Path) -> Result<Option<Connection>> {
         (meta.dev(), meta.ino()) == (after.dev(), after.ino()),
         "notes index changed while opening"
     );
-    configure(&connection, false)?;
+    configure(&mut connection, false)?;
     Ok(Some(connection))
 }
 

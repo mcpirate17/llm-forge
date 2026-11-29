@@ -21,7 +21,7 @@ conductor-native = { path = "../conductor-native", default-features = false, fea
 git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2"] }
 libc = "0.2"
 regex = "1"
-rusqlite = { version = "0.32", features = ["bundled", "hooks", "limits"] }
+rusqlite = { version = "0.41", default-features = false, features = ["bundled", "hooks", "limits"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order", "float_roundtrip", "raw_value"] }
 sha2 = "0.10"
