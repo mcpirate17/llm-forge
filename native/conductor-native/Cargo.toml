@@ -71,7 +71,7 @@ quick-xml = { version = "0.41", features = ["encoding"] }
 regex = "1"
 # The Python binding shares CPython's dynamic SQLite library; Forge opts into
 # bundled-sqlite because its standalone process has no Python SQLite connection.
-rusqlite = { version = "0.32", features = ["modern_sqlite", "hooks", "limits"] }
+rusqlite = { version = "0.41", default-features = false, features = ["modern_sqlite", "hooks", "limits"] }
 rustsec = { version = "=0.33.0", default-features = false }
 libloading = { version = "0.8", optional = true }
 libc = "0.2"

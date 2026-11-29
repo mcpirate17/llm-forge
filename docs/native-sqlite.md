@@ -11,8 +11,15 @@ The A2A constructor compares the actual `sqlite3_libversion` function addresses
 before creating or opening a store. Different library identities are an error;
 matching version strings alone are insufficient.
 
-For a Linux Python linked to the system SQLite, install the SQLite development
-package and `pkg-config` before building the extension. On Debian/Ubuntu:
+The Python extension shares CPython's SQLite runtime. The upstream-supported
+minimum for rusqlite 0.41 is SQLite 3.45.3. The WAL security fix shipped in
+SQLite 3.54.0. For a supported older runtime, check the distribution's advisory
+for a backport. Check the runtime used by the intended interpreter with
+`python -c 'import sqlite3; print(sqlite3.sqlite_version)'`.
+[rusqlite supported versions](https://github.com/rusqlite/rusqlite/blob/v0.41.1/README.md#supported-sqlite-versions)
+· [RustSec advisory](https://rustsec.org/advisories/RUSTSEC-2026-0459.html)
+
+On Debian and Ubuntu, install the development headers for Python's SQLite and `pkg-config`.
 
 ```sh
 sudo apt-get install libsqlite3-dev pkg-config
