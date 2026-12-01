@@ -1,0 +1,13 @@
+{
+  "name": "Forge native development (Linux)",
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  "features": {
+    "ghcr.io/devcontainers/features/rust:1.6.1": {
+      "version": "1.98.0",
+      "profile": "default"
+    }
+  },
+  "remoteUser": "vscode"
+}

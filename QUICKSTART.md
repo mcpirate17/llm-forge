@@ -19,6 +19,8 @@ This installs inside the checkout by default, with no Python or Node runtime
 requirement for the executable. A clean build can take substantial time and
 disk space. Do not use sudo to install Forge.
 
+No Linux workstation? Use the [cloud development guide](docs/cloud-development.md).
+
 ## Inspect a function
 
 ```sh

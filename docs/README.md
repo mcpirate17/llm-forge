@@ -6,6 +6,7 @@
 - [Agent installation](../AGENT-INSTALL.md): Delegate setup to a coding agent.
 - [Integration setup](getting-started.md): CLI, MCP and hooks.
 - [Tool guide](tools.md): Choose tools and verify results.
+- [Cloud development and validation](cloud-development.md): Linux build environment without a workstation.
 - [Installation reference](install.md): Build, configuration and rollback.
 - [Security](../SECURITY.md): Explicit grants and trust boundaries.
 
