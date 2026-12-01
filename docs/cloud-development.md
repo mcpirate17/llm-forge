@@ -40,6 +40,16 @@ It never opens a PR, pushes or merges.
 If a required check fails, retain its actual error and logs. Do not weaken
 the base policy or treat a smoke pass as a full gate pass.
 
+## Supplemental hosted smoke
+
+The public-onboarding trial workflow uses a standard Linux GitHub-hosted
+runner, read-only repository permissions and the same explicit smoke command.
+It runs on pushes to the public-readiness branch (and can be manually
+dispatched once available on the default branch). It has no release upload,
+secrets, PR creation or merge step. Its output is only a direct CLI build and
+demo check, never the full source-bound gate. Keep the existing local
+verification requirement.
+
 ## Full VM versus development container
 
 Codespaces runs a development container on a VM. It is useful for compiling

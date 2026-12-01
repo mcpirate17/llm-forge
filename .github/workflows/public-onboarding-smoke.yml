@@ -1,0 +1,30 @@
+name: Public onboarding smoke (supplemental)
+
+# Trial the public onboarding branch without changing the source-bound gate.
+on:
+  push:
+    branches: [feat/public-agent-toolkit-readiness]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux-cli:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out exact revision without retained credentials
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install native build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config cmake clang libclang-dev libssl-dev jq
+      - name: Build and verify direct source inspection
+        run: bash scripts/cloud-verify.sh
+      - name: Scope of evidence
+        if: always()
+        run: |
+          echo "Supplemental CLI smoke only. Does not create a local-check receipt, test isolation, or publish a release."
