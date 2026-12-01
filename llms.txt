@@ -1,0 +1,33 @@
+# llm-forge
+
+> Open-source Rust developer tools that augment existing AI coding agents with bounded code intelligence, context engineering, guarded edits, persistent execution and verified checks.
+
+Use the CLI directly; MCP and hooks are optional integrations. Linux persistent
+execution requires supported isolation. Installation does not change agent behavior.
+
+## Start here
+
+- [Quickstart](QUICKSTART.md): Source build and read-only demo.
+- [Agent installation](AGENT-INSTALL.md): Instructions for agents consuming Forge.
+- [Integration setup](docs/getting-started.md): CLI, MCP and hooks.
+- [Tool guide](docs/tools.md): Choose appropriate tools and verify evidence.
+- [Security](SECURITY.md): Trust boundaries.
+
+## Reference
+
+- [Source tools](docs/native-code-tools.md): Inspection and guarded edits.
+- [Graph context](docs/graph-context.md): Relationships and uncertainty.
+- [Code search](docs/native-code-search.md): Lexical and vector retrieval.
+- [Context budgets](docs/native-context.md): Token counting and reduction.
+- [Native MCP](docs/native-mcp-setup.md): Client binding and verification.
+- [Provider hooks](docs/native-providers.md): Event coverage and rollback.
+- [Persistent harness](docs/native-harness.md): Operator policy and service.
+- [Measured benefits](docs/benefits.md): Scoped measurements and limitations.
+
+## Development
+
+- [Documentation index](docs/README.md)
+- [Architecture](ARCHITECTURE.md)
+- [Contributing](CONTRIBUTING.md)
+- [AGENTS.md](AGENTS.md): Repository contributor instructions.
+- [Public release](docs/public-release.md): Candidate packaging and verification.
