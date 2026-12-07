@@ -164,6 +164,7 @@ fn flush(root: &Path, identity: &str) -> Result<u8> {
         identity,
         "--max-messages",
         "8",
+        "--defer-busy",
     ]);
     let out = forge::process_probe::run(&mut command, Duration::from_secs(2), 64 * 1024)?;
     match out.status.code() {

@@ -216,7 +216,7 @@ pub fn draft(settings: &Settings, paths: &[PathBuf], options: &GenerateOptions) 
     let sources = read_sources(settings, paths)?;
     let (prompt, counts) = prompt(&sources)?;
     let request = json!({"model":MODEL,"system":crate::local_ai_policy::CLERK_SYSTEM_PROMPT,
-        "prompt":prompt,"stream":false,"format":"json","think":false,"keep_alive":-1,
+        "prompt":prompt,"stream":false,"format":"json","think":false,"keep_alive":"5m",
         "options":{"num_ctx":2048,"num_predict":384,"temperature":0.1}});
     ensure!(
         serde_json::to_vec(&request)?.len() <= MAX_REQUEST_BYTES,

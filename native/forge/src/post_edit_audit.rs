@@ -31,7 +31,7 @@ use serde_json::{json, Value};
 pub const PROSE_SUFFIXES: &[&str] = &[".md", ".txt", ".rst", ".jsonl", ".csv", ".json"];
 pub const GOD_FILE_LINES: usize = 1250;
 pub const GOD_FUNCTION_LINES: usize = 100;
-const FORMATTER_TIMEOUT: Duration = Duration::from_secs(12);
+const FORMATTER_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// `_run_quiet`: run to completion with both outputs dropped, bounded by the
 /// 12 s timeout, swallowing any failure (a formatter that cannot run is not
@@ -67,10 +67,10 @@ fn run_quiet(argv: &[&str]) {
 /// left alone.
 fn format_file(path: &str) {
     if path.ends_with(".py") {
-        run_quiet(&["ruff", "check", "--fix", "--quiet", path]);
-        run_quiet(&["ruff", "format", "--quiet", path]);
+        run_quiet(&["ruff", "check", "--fix", "--quiet", "--", path]);
+        run_quiet(&["ruff", "format", "--quiet", "--", path]);
     } else if path.ends_with(".rs") {
-        run_quiet(&["rustfmt", "--edition", "2021", "--quiet", path]);
+        run_quiet(&["rustfmt", "--quiet", "--", path]);
     }
 }
 

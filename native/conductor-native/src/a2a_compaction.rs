@@ -82,7 +82,9 @@ fn sha256(value: &[u8]) -> String {
 }
 
 fn canonical_bytes(value: &Value) -> Result<Vec<u8>, String> {
-    serde_json::to_vec(value).map_err(|error| error.to_string())
+    let mut sorted = value.clone();
+    sorted.sort_all_objects();
+    serde_json::to_vec(&sorted).map_err(|error| error.to_string())
 }
 
 fn canonical_sha256(value: &Value) -> Result<String, String> {

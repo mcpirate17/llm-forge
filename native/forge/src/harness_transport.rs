@@ -128,7 +128,12 @@ pub async fn serve(harness: Harness, root: &Path, unit: &str) -> Result<()> {
             client=clients.join_next(),if !clients.is_empty()=>{if let Some(Err(error))=client {eprintln!("forge: connection worker failed: {error}");}},
             accepted=listener.accept()=>{
                 let (stream,_)=accepted?;
-                let Ok(permit)=slots.clone().try_acquire_owned() else {continue};
+                let Ok(permit)=slots.clone().try_acquire_owned() else {
+                    let _ = stream.try_write(
+                        b"{\"ok\":false,\"error\":\"harness connection capacity exhausted\"}\n",
+                    );
+                    continue;
+                };
                 let harness=harness.clone(); let stop=stop.clone();
                 clients.spawn(async move {let _permit=permit;
                     if let Err(error)=connection(stream,harness,stop).await {eprintln!("forge: client closed: {error:#}");}

@@ -214,9 +214,22 @@ pub fn run(args: WatchArgs, root: &Path) -> Result<u8> {
             continue;
         }
         // Explicit replay is periodic. Drain our presentation writes so they do
-        // not immediately re-present the same unread batch in a tight loop.
-        if args.replay_unread {
+        // not immediately re-present the same unread batch in a tight loop, but
+        // re-enter immediately if a brand-new unpresented message arrived while
+        // we were emitting.
+        if args.replay_unread && emitted {
             watch.drain()?;
+            let fresh = view::presentation(
+                &store,
+                &args.as_name,
+                false,
+                1,
+                args.preview_chars,
+                args.max_chars,
+            )?;
+            if fresh["total"] != 0 {
+                continue;
+            }
         }
         let until = deadline.min(Instant::now() + Duration::from_secs_f64(args.interval));
         if matches!(

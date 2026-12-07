@@ -214,6 +214,7 @@ fn deduplicate(fragments: &[Fragment]) -> (Vec<Fragment>, usize) {
     unique.sort_by_key(|fragment| {
         (
             fragment.category != "instructions",
+            !fragment.protected,
             std::cmp::Reverse(fragment.priority),
         )
     });
@@ -403,5 +404,44 @@ mod tests {
             assert!(root.join(format!("{hash}.json")).is_file());
         }
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn protected_fragment_is_budgeted_ahead_of_higher_priority_optional_fragment() {
+        let optional_a = Fragment {
+            id: "notes-a".into(),
+            version: "1".into(),
+            category: "memory".into(),
+            content: "a".repeat(90),
+            priority: 100,
+            protected: false,
+        };
+        let optional_b = Fragment {
+            id: "notes-b".into(),
+            version: "1".into(),
+            category: "memory".into(),
+            content: "b".repeat(120),
+            priority: 90,
+            protected: false,
+        };
+        let protected = Fragment {
+            id: "guard".into(),
+            version: "1".into(),
+            category: "error".into(),
+            content: "p".repeat(50),
+            priority: 1,
+            protected: true,
+        };
+        // Total (266B) exceeds max_bytes (250B). Before sorting protected first,
+        // optional_a (90B) consumed budget first and forced protected_overflow.
+        let composed = compose(
+            &[optional_a.clone(), optional_b, protected.clone()],
+            250,
+            None,
+        );
+        assert!(!composed.protected_overflow);
+        assert!(composed.text.contains(&protected.content));
+        assert!(!composed.text.contains(&optional_a.content));
+        assert_eq!(composed.omitted.len(), 2);
     }
 }

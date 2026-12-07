@@ -750,6 +750,30 @@ timeout_seconds = 300
 memory_mb = 4096
 max_output_chars = 20000
 
+[checks.test-value-scan]
+kind = "command"
+profiles = ["fast", "full"]
+classes = ["python"]
+command = ["forge", "candidate", "scan", "--check", "test-value-scan", "--repo", "{snapshot}", "--base", "{base}", "--tree", "{tree}", "--execute", "--", "{files}"]
+version_command = ["forge", "candidate", "scan", "--check", "test-value-scan", "--tool-version"]
+cache = false
+severity = "high"
+timeout_seconds = 300
+memory_mb = 4096
+max_output_chars = 20000
+
+[checks.verbosity-scan]
+kind = "command"
+profiles = ["fast", "full"]
+classes = ["python"]
+command = ["forge", "candidate", "scan", "--check", "verbosity-scan", "--repo", "{snapshot}", "--base", "{base}", "--tree", "{tree}", "--execute", "--", "{files}"]
+version_command = ["forge", "candidate", "scan", "--check", "verbosity-scan", "--tool-version"]
+cache = false
+severity = "medium"
+timeout_seconds = 300
+memory_mb = 4096
+max_output_chars = 20000
+
 [checks.vulture]
 kind = "command"
 profiles = ["full"]

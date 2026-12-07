@@ -237,11 +237,17 @@ fn backup_path(host: &Path) -> PathBuf {
 }
 
 /// `(raw text, parsed)`; `(None, {})` when the file does not exist yet.
-/// Unparsable JSON is an error, never a silent reset to `{}`.
+/// Permission/I/O failures and unparsable JSON are errors, never a silent reset to `{}`.
 pub(crate) fn load_settings(host: &Path) -> Result<(Option<String>, Value)> {
     let path = settings_path(host);
-    let Some(text) = std::fs::read_to_string(&path).ok() else {
-        return Ok((None, json!({})));
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Ok((None, json!({})));
+        }
+        Err(err) => {
+            return Err(err).with_context(|| format!("reading {}", path.display()));
+        }
     };
     let value: Value = serde_json::from_str(&text)
         .with_context(|| format!("parsing {} as JSON", path.display()))?;
