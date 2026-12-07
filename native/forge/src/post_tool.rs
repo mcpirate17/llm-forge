@@ -15,6 +15,30 @@ use crate::merge::{self, HookOutcome};
 use crate::read_budget;
 use crate::tool_quiet::{self, QuietConfig};
 
+fn default_private_state_subdir(leaf: &str) -> PathBuf {
+    if let Ok(xdg) = env::var("XDG_STATE_HOME") {
+        let trimmed = xdg.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed).join("llm-forge").join(leaf);
+        }
+    }
+    if let Ok(home) = env::var("HOME") {
+        let trimmed = home.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed)
+                .join(".local")
+                .join("state")
+                .join("llm-forge")
+                .join(leaf);
+        }
+    }
+    #[cfg(unix)]
+    let suffix = format!("llm-forge-{leaf}-{}", unsafe { libc::geteuid() });
+    #[cfg(not(unix))]
+    let suffix = format!("llm-forge-{leaf}");
+    std::env::temp_dir().join(suffix)
+}
+
 /// Resolves the four env vars `_bash_quiet.py`/`post_tool_quiet.py` read at
 /// module scope, so `PostBashQuiet`/`PostToolQuiet` can build a
 /// `tool_quiet::QuietConfig` without duplicating the resolution logic.
@@ -22,7 +46,7 @@ fn quiet_save_dir(repo_root: &Path) -> PathBuf {
     let configured = env::var("BASH_QUIET_SAVE_DIR").unwrap_or_default();
     let trimmed = configured.trim();
     if trimmed.is_empty() {
-        return std::env::temp_dir().join("agent-bash-output");
+        return default_private_state_subdir("bash-output");
     }
     let path = PathBuf::from(trimmed);
     if path.is_absolute() {

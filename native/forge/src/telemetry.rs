@@ -1,9 +1,7 @@
-//! Best-effort delegation telemetry: one JSON line per `forge hook` call, iff
-//! `CONTEXT_TELEMETRY_PATH` is set.
+//! Best-effort delegation telemetry: one JSON line per `forge hook` call,
+//! written through `context_telemetry`'s serialized, `0o600`, rotating store.
 
 use serde::Serialize;
-use std::fs::{self, OpenOptions};
-use std::io::Write;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -11,7 +9,10 @@ use crate::civil::civil_from_days;
 
 #[derive(Serialize)]
 struct DelegationEvent<'a> {
-    event: &'a str,
+    timestamp: String,
+    event: &'static str,
+    hook_event: &'a str,
+    tool: &'a str,
     elapsed_ms: f64,
     delegated: bool,
     ts: String,
@@ -19,20 +20,13 @@ struct DelegationEvent<'a> {
 
 /// Appends one JSON line recording that `event` was answered fully natively
 /// -- forge never started Python for this call at all -- so telemetry can
-/// distinguish "delegated" and "fully native" calls the same way `dispatch.py`
-/// already distinguishes hooks it ran itself from ones it spliced in.
+/// distinguish "delegated" and "fully native" calls and feed `HookTiming`
+/// latency aggregations without breaking `context_telemetry`'s file permissions.
 pub fn record_native(event: &str, elapsed_ms: f64) {
     record(event, elapsed_ms, false);
 }
 
 fn record(event: &str, elapsed_ms: f64, delegated: bool) {
-    // Same resolution as `context_telemetry::telemetry_path` (the env var,
-    // else the ledger-root default) -- forge used to stay silent without the
-    // env var because the old default lived inside the Python package's
-    // checkout, a location this binary refused to hardcode; the default now
-    // lives under the ledger root, outside every checkout, so the native
-    // hook-ms records land by default and `forge ledger audit`'s
-    // `median_hook_ms` stops being NO_DATA on a default install.
     let path = match crate::context_telemetry::telemetry_path() {
         Ok(path) => path,
         Err(error) => {
@@ -40,11 +34,15 @@ fn record(event: &str, elapsed_ms: f64, delegated: bool) {
             return;
         }
     };
+    let stamp = iso8601_utc_millis(SystemTime::now());
     let record = DelegationEvent {
-        event,
+        timestamp: stamp.clone(),
+        event: "HookTiming",
+        hook_event: event,
+        tool: event,
         elapsed_ms,
         delegated,
-        ts: iso8601_utc_millis(SystemTime::now()),
+        ts: stamp,
     };
     if let Err(err) = append_line(&path, &record) {
         eprintln!("forge: context telemetry unavailable: {err}");
@@ -52,15 +50,9 @@ fn record(event: &str, elapsed_ms: f64, delegated: bool) {
 }
 
 fn append_line(path: &Path, record: &DelegationEvent) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)?;
-        }
-    }
     let mut line = serde_json::to_string(record).expect("DelegationEvent always serializes");
     line.push('\n');
-    let mut file = OpenOptions::new().create(true).append(true).open(path)?;
-    file.write_all(line.as_bytes())
+    crate::context_telemetry::record_encoded_result(path, line.as_bytes())
 }
 
 /// UTC timestamp with millisecond precision, formatted like Python's
@@ -92,5 +84,41 @@ mod tests {
         let formatted = iso8601_utc_millis(ts);
         assert!(formatted.ends_with(".123+00:00"), "{formatted}");
         assert_eq!(formatted.len(), "2026-09-12T14:23:01.123+00:00".len());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn append_line_creates_private_log_compatible_with_context_telemetry() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("forge-telemetry-priv-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("events.jsonl");
+        let stamp = iso8601_utc_millis(SystemTime::now());
+        let event = DelegationEvent {
+            timestamp: stamp.clone(),
+            event: "HookTiming",
+            hook_event: "PreToolUse",
+            tool: "PreToolUse",
+            elapsed_ms: 1.5,
+            delegated: false,
+            ts: stamp,
+        };
+        append_line(&path, &event).unwrap();
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        // Subsequent writes via context_telemetry must succeed without lockout.
+        crate::context_telemetry::record_encoded_result(&path, b"{\"event\":\"PostToolUse\"}\n")
+            .unwrap();
+        let raw = std::fs::read_to_string(&path).unwrap();
+        let first: serde_json::Value = serde_json::from_str(raw.lines().next().unwrap()).unwrap();
+        assert_eq!(first["event"], "HookTiming");
+        assert_eq!(first["hook_event"], "PreToolUse");
+        assert_eq!(first["tool"], "PreToolUse");
+        assert_eq!(first["delegated"], false);
+        assert!(first["timestamp"].as_str().is_some());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

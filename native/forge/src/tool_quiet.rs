@@ -17,6 +17,7 @@
 
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub const HEAD_LINES: usize = 60;
@@ -131,14 +132,56 @@ fn comma(n: usize) -> String {
 }
 
 /// `_bash_quiet._save`: writes `data` under `save_dir` as
-/// `{now_stamp}-{sha256(data)[:10]}.txt`, creating `save_dir` if needed.
+/// `{now_stamp}-{sha256(data)[:10]}.txt`, creating `save_dir` with `0o700`,
+/// rejecting symlinks or foreign ownership on Unix, and writing files `0o600`
+/// with `O_NOFOLLOW`.
 fn save(data: &[u8], save_dir: &Path, now_stamp: &str) -> std::io::Result<PathBuf> {
-    std::fs::create_dir_all(save_dir)?;
+    ensure_private_dir(save_dir)?;
     let digest = Sha256::digest(data);
     let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
     let path = save_dir.join(format!("{now_stamp}-{}.txt", &hex[..10]));
-    std::fs::write(&path, data)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
+    let mut file = options.open(&path)?;
+    file.write_all(data)?;
     Ok(path)
+}
+
+fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+        let mut builder = std::fs::DirBuilder::new();
+        builder.mode(0o700).recursive(true);
+        builder.create(dir)?;
+        let meta = std::fs::symlink_metadata(dir)?;
+        if !meta.file_type().is_dir() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "spill directory is not a real directory",
+            ));
+        }
+        let euid = unsafe { libc::geteuid() };
+        if meta.uid() != euid {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "spill directory is not owned by current user",
+            ));
+        }
+        if meta.mode() & 0o077 != 0 {
+            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
+        }
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir_all(dir)
+    }
 }
 
 /// `saved.relative_to(REPO_ROOT) if saved.is_relative_to(REPO_ROOT) else saved`,
@@ -150,21 +193,30 @@ fn where_display(saved: &Path, repo_root: &Path) -> String {
 
 /// `_bash_quiet.bound`: unchanged when `data` fits in `limit_bytes`; else
 /// head + marker + tail, having spilled the full `data` to `cfg.save_dir`.
+/// Never panics if the spill write fails (reports the error in the marker).
 pub fn bound(data: &[u8], limit_bytes: usize, cfg: &QuietConfig) -> Vec<u8> {
     if data.len() <= limit_bytes {
         return data.to_vec();
     }
-    let saved = save(data, cfg.save_dir, cfg.now_stamp).expect("tool_quiet spill write");
-    let where_str = where_display(&saved, cfg.repo_root);
+    let spill_note = match save(data, cfg.save_dir, cfg.now_stamp) {
+        Ok(saved) => format!("full output: {}", where_display(&saved, cfg.repo_root)),
+        Err(err) => {
+            eprintln!(
+                "tool_quiet: failed to write spill file in {}: {err}",
+                cfg.save_dir.display()
+            );
+            format!("spill unavailable: {err}")
+        }
+    };
     let (head, tail, elided_bytes, elided_lines) = split_head_tail(data, limit_bytes);
     let marker = if elided_lines == 0 {
         format!(
-            "\n... [elided {} bytes; full output: {where_str}] ...\n",
+            "\n... [elided {} bytes; {spill_note}] ...\n",
             comma(elided_bytes)
         )
     } else {
         format!(
-            "... [elided {} lines / {} KB; full output: {where_str}] ...\n",
+            "... [elided {} lines / {} KB; {spill_note}] ...\n",
             comma(elided_lines),
             data.len() / 1024
         )
@@ -549,5 +601,52 @@ mod tests {
         assert_eq!(comma(999), "999");
         assert_eq!(comma(1000), "1,000");
         assert_eq!(comma(1_234_567), "1,234,567");
+    }
+
+    #[test]
+    fn unwritable_spill_dir_degrades_without_panicking() {
+        let dir = tempdir();
+        let blocked = dir.path().join("not-a-dir");
+        std::fs::write(&blocked, b"file").unwrap();
+        let c = cfg(&blocked, dir.path());
+        let out = bound(&vec![b'x'; 20_000], 8000, &c);
+        let text = String::from_utf8_lossy(&out);
+        assert!(text.contains("spill unavailable:"), "{text}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn spilled_file_is_owner_only_and_rejects_symlink_dir() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempdir();
+        let save_dir = dir.path().join("private-spills");
+        let c = cfg(&save_dir, dir.path());
+        let _ = bound(&vec![b'a'; 10_000], 4000, &c);
+        assert_eq!(
+            std::fs::symlink_metadata(&save_dir)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o700
+        );
+        let spilled = std::fs::read_dir(&save_dir)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        assert_eq!(
+            std::fs::symlink_metadata(&spilled)
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+        let link = dir.path().join("link-dir");
+        std::os::unix::fs::symlink(&save_dir, &link).unwrap();
+        let err = save(b"secret", &link, "20260101T000000").unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
     }
 }
