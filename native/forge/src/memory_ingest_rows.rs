@@ -58,6 +58,7 @@ struct OldFile {
     hash: String,
     recipe: String,
     offsets: Vec<(u64, usize)>,
+    chunks: BTreeMap<[u8; 32], (u64, usize)>,
 }
 pub(super) struct Previous {
     file: File,
@@ -188,6 +189,10 @@ impl Previous {
             old.hash = hash.into();
             old.recipe = recipe.into();
             old.offsets.push((start, line.len()));
+            if let Some(text) = row.get("text").and_then(Value::as_str) {
+                let digest: [u8; 32] = Sha256::digest(text.as_bytes()).into();
+                old.chunks.entry(digest).or_insert((start, line.len()));
+            }
         }
         Ok(Self {
             file,
@@ -216,6 +221,48 @@ impl Previous {
             output.raw(&line)?;
         }
         Ok(Some(old.offsets.len()))
+    }
+    pub fn reuse_chunk(
+        &self,
+        source: &str,
+        path: &str,
+        recipe: &str,
+        text: &str,
+    ) -> Result<Option<Vec<f32>>> {
+        let Some(old) = self.files.get(&(source.into(), path.into())) else {
+            return Ok(None);
+        };
+        if old.recipe != recipe {
+            return Ok(None);
+        }
+        let digest: [u8; 32] = Sha256::digest(text.as_bytes()).into();
+        let Some(&(offset, length)) = old.chunks.get(&digest) else {
+            return Ok(None);
+        };
+        let mut line = vec![0; length];
+        self.file.read_exact_at(&mut line, offset)?;
+        let row: Value = serde_json::from_slice(&line)?;
+        if row.get("text").and_then(Value::as_str) != Some(text) {
+            return Ok(None);
+        }
+        let Some(values) = row.get("vector").and_then(Value::as_array) else {
+            return Ok(None);
+        };
+        let mut vector = Vec::with_capacity(values.len());
+        for value in values {
+            let Some(number) = value.as_f64() else {
+                return Ok(None);
+            };
+            let scalar = number as f32;
+            if !scalar.is_finite() {
+                return Ok(None);
+            }
+            vector.push(scalar);
+        }
+        if vector.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some(vector))
     }
     pub fn has_root(&self, source: &str, root: &Path) -> bool {
         self.files

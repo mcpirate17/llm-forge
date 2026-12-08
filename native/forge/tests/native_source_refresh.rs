@@ -1014,3 +1014,45 @@ fn named_source_root_replacement_during_refresh_refuses_publication() {
     assert_eq!(store.current().unwrap(), prior);
     assert_eq!(fs::read(displaced.join("empty.txt")).unwrap(), b"");
 }
+#[test]
+fn editing_one_function_reuses_unchanged_shifted_chunks() {
+    let host = support::Host::new();
+    let source = host.0.join("source");
+    fs::create_dir(&source).unwrap();
+    let fn_a = format!("fn alpha() -> usize {{ {} }}\n\n", "1 + ".repeat(40) + "0");
+    let fn_b = format!("fn beta() -> usize {{ {} }}\n\n", "2 + ".repeat(40) + "0");
+    let fn_c = format!("fn gamma() -> usize {{ {} }}\n", "3 + ".repeat(40) + "0");
+    fs::write(source.join("lib.rs"), format!("{fn_a}{fn_b}{fn_c}")).unwrap();
+    let store = Store::create(&host.0.join("index")).unwrap();
+    let mut cfg = settings("http://127.0.0.1:1".into(), &["lib.rs"]);
+    cfg.sources.chunk_bytes = 256;
+    let initial_plan = extract::plan(&source, &cfg.sources).unwrap();
+    assert!(
+        initial_plan.rows >= 3,
+        "expected >=3 chunks, got {}",
+        initial_plan.rows
+    );
+    let (endpoint, worker) = server(sequence(vec![vec![1.0, 0.0]; initial_plan.rows]));
+    cfg.embedding.endpoint = endpoint;
+    let first = extract::refresh(&store, &source, cfg).unwrap();
+    worker.join().unwrap();
+    assert_eq!(first.new_rows, initial_plan.rows as u64);
+
+    // Edit alpha() with extra bytes so beta() and gamma() shift offsets while
+    // retaining exact chunk text.
+    let fn_a_edited = format!(
+        "fn alpha() -> usize {{ /* edited */ {} }}\n\n",
+        "9 + ".repeat(42) + "0"
+    );
+    fs::write(source.join("lib.rs"), format!("{fn_a_edited}{fn_b}{fn_c}")).unwrap();
+    let mut next_cfg = settings("http://127.0.0.1:1".into(), &["lib.rs"]);
+    next_cfg.sources.chunk_bytes = 256;
+    let next_plan = extract::plan(&source, &next_cfg.sources).unwrap();
+    let expected_new = next_plan.rows - (initial_plan.rows - 1);
+    let (endpoint, worker) = server(sequence(vec![vec![0.0, 1.0]; expected_new]));
+    next_cfg.embedding.endpoint = endpoint;
+    let second = extract::refresh(&store, &source, next_cfg).unwrap();
+    worker.join().unwrap();
+    assert_eq!(second.reused_rows, (initial_plan.rows - 1) as u64);
+    assert_eq!(second.new_rows, expected_new as u64);
+}

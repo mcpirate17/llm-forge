@@ -4,6 +4,7 @@ use anyhow::{ensure, Context, Result};
 use conductor_native::vector_index::{Query, QueryWorkspace, Snapshot, Space, MAX_EF};
 use rusqlite::{Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -13,6 +14,7 @@ pub(super) struct ReuseRow {
     pub source_sha256: String,
     pub start: usize,
     pub end: usize,
+    pub chunk_sha256: [u8; 32],
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
@@ -152,7 +154,7 @@ impl Reader {
         checkpoint: &mut dyn FnMut() -> Result<()>,
     ) -> Result<Vec<ReuseRow>> {
         let mut statement = self.database.prepare(
-            "SELECT rowid,path,source_sha256,start_byte,end_byte FROM chunks ORDER BY rowid",
+            "SELECT rowid,path,source_sha256,start_byte,end_byte,text FROM chunks ORDER BY rowid",
         )?;
         let mut rows = statement.query([])?;
         let mut out = Vec::new();
@@ -164,8 +166,10 @@ impl Reader {
             let hash: String = row.get(2)?;
             let start: usize = row.get(3)?;
             let end: usize = row.get(4)?;
+            let text: String = row.get(5)?;
+            let chunk_sha256: [u8; 32] = Sha256::digest(text.as_bytes()).into();
             budget = budget
-                .checked_add(path.len() + hash.len() + 96)
+                .checked_add(path.len() + hash.len() + 128)
                 .context("reuse metadata budget overflow")?;
             ensure!(
                 budget <= 128 * 1024 * 1024,
@@ -178,6 +182,7 @@ impl Reader {
                 source_sha256: hash,
                 start,
                 end,
+                chunk_sha256,
             });
         }
         ensure!(

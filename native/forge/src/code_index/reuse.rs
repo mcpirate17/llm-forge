@@ -2,6 +2,7 @@
 use super::{search::ReuseRow, Reader, Store};
 use anyhow::{ensure, Result};
 use conductor_native::vector_index::Space;
+use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashMap},
     path::Path,
@@ -9,6 +10,9 @@ use std::{
 struct FileRows {
     hash: String,
     spans: BTreeMap<(usize, usize), usize>,
+    /// Fallback per-file chunk content index so editing one function in a file
+    /// reuses embeddings for unchanged chunks whose byte offsets shifted.
+    by_content: HashMap<[u8; 32], usize>,
 }
 pub(super) struct Reuse {
     reader: Reader,
@@ -45,6 +49,7 @@ impl Reuse {
             source_sha256: hash,
             start,
             end,
+            chunk_sha256,
         } in reader.reuse_metadata(checkpoint)?
         {
             super::validate_hash(&hash)?;
@@ -63,6 +68,7 @@ impl Reuse {
             let file = files.entry(path).or_insert_with(|| FileRows {
                 hash: hash.clone(),
                 spans: BTreeMap::new(),
+                by_content: HashMap::new(),
             });
             ensure!(
                 file.hash == hash,
@@ -72,6 +78,7 @@ impl Reuse {
                 file.spans.insert((start, end), row).is_none(),
                 "duplicate reusable source span"
             );
+            file.by_content.entry(chunk_sha256).or_insert(row);
         }
         Ok(Some(Self { reader, files }))
     }
@@ -86,10 +93,14 @@ impl Reuse {
         let Some(file) = self.files.get(path) else {
             return Ok(None);
         };
-        if file.hash != hash {
-            return Ok(None);
+        if file.hash == hash {
+            let Some(&row) = file.spans.get(&(start, end)) else {
+                return Ok(None);
+            };
+            return self.reader.reuse_vector(row, text).map(Some);
         }
-        let Some(&row) = file.spans.get(&(start, end)) else {
+        let digest: [u8; 32] = Sha256::digest(text.as_bytes()).into();
+        let Some(&row) = file.by_content.get(&digest) else {
             return Ok(None);
         };
         self.reader.reuse_vector(row, text).map(Some)

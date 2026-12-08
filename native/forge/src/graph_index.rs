@@ -287,6 +287,98 @@ fn imported_python_target(
     None
 }
 
+fn rust_module_file(lookup: &ModuleLookup, from: &str, module: &str) -> Option<String> {
+    if module == "crate" {
+        return unique_module(lookup, "rust", &["lib.rs".into(), "main.rs".into()]);
+    }
+    if let Some(rest) = module.strip_prefix("crate::") {
+        let rel = rest.replace("::", "/");
+        return unique_module(
+            lookup,
+            "rust",
+            &[format!("{rel}.rs"), format!("{rel}/mod.rs")],
+        );
+    }
+    let parts: Vec<&str> = module.split("::").collect();
+    if !matches!(parts.first().copied(), Some("super" | "self")) {
+        return None;
+    }
+    let from_path = Path::new(from);
+    let file_name = from_path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+    let mut base = if matches!(file_name, "mod.rs" | "lib.rs" | "main.rs") {
+        from_path.parent()?.to_path_buf()
+    } else {
+        from_path.with_extension("")
+    };
+    let mut idx = 0;
+    while idx < parts.len() {
+        match parts[idx] {
+            "self" => idx += 1,
+            "super" => {
+                base = base.parent()?.to_path_buf();
+                idx += 1;
+            }
+            _ => break,
+        }
+    }
+    for segment in &parts[idx..] {
+        base.push(segment);
+    }
+    let rel = base.to_string_lossy().replace('\\', "/");
+    if rel.is_empty() {
+        return unique_module(lookup, "rust", &["lib.rs".into(), "main.rs".into()]);
+    }
+    unique_module(
+        lookup,
+        "rust",
+        &[format!("{rel}.rs"), format!("{rel}/mod.rs")],
+    )
+}
+
+fn imported_rust_target(
+    file: &IndexedFile,
+    call: &Call,
+    lookup: &ModuleLookup,
+    ids: &Definitions,
+) -> Option<String> {
+    for import in &file.facts.imports {
+        if import.alias == "*" {
+            continue;
+        }
+        let remaining = if call.target == import.alias {
+            ""
+        } else if let Some(rest) = call.target.strip_prefix(&format!("{}::", import.alias)) {
+            rest
+        } else {
+            continue;
+        };
+        if let Some(module_file) = rust_module_file(lookup, &file.path, &import.module) {
+            let qualified = match &import.member {
+                Some(member) if remaining.is_empty() => member.clone(),
+                Some(member) => format!("{member}::{remaining}"),
+                None if !remaining.is_empty() => remaining.to_owned(),
+                None => String::new(),
+            };
+            if !qualified.is_empty() {
+                if let Some(id) = ids.get(&(module_file, qualified)) {
+                    return Some(id.clone());
+                }
+            }
+        }
+        if !remaining.is_empty() {
+            if let Some(member) = &import.member {
+                let sub_module = format!("{}::{member}", import.module);
+                if let Some(sub_file) = rust_module_file(lookup, &file.path, &sub_module) {
+                    if let Some(id) = ids.get(&(sub_file, remaining.to_owned())) {
+                        return Some(id.clone());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
 fn explicit_rust_target(call: &Call, lookup: &ModuleLookup, ids: &Definitions) -> Option<String> {
     let target = call.target.strip_prefix("crate::")?;
     let (module, name) = target.rsplit_once("::")?;
@@ -308,6 +400,7 @@ fn resolve(
             imported_python_target(file, call, lookup, ids)
         } else if file.language == "rust" {
             explicit_rust_target(call, lookup, ids)
+                .or_else(|| imported_rust_target(file, call, lookup, ids))
         } else {
             None
         }
