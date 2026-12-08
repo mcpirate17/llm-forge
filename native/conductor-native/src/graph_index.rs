@@ -325,14 +325,113 @@ fn rust_type_name(ty: &syn::Type) -> Option<String> {
     }
 }
 
-#[derive(Default)]
-struct RustCollector {
+fn rust_signature(lines: &[&str], span: proc_macro2::Span) -> String {
+    let start = span.start().line.saturating_sub(1);
+    let end = span
+        .end()
+        .line
+        .saturating_sub(1)
+        .min(lines.len().saturating_sub(1));
+    if start >= lines.len() || start > end {
+        return String::new();
+    }
+    let joined = lines[start..=end]
+        .iter()
+        .map(|line| line.trim())
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let trimmed = joined.trim_end_matches('{').trim();
+    trimmed
+        .char_indices()
+        .take_while(|(index, _)| *index < 512)
+        .map(|(_, ch)| ch)
+        .collect()
+}
+
+fn collect_use_tree(prefix: &mut Vec<String>, tree: &syn::UseTree, imports: &mut Vec<Import>) {
+    match tree {
+        syn::UseTree::Path(path) => {
+            prefix.push(path.ident.to_string());
+            collect_use_tree(prefix, &path.tree, imports);
+            prefix.pop();
+        }
+        syn::UseTree::Name(name) => {
+            let ident = name.ident.to_string();
+            if ident == "self" {
+                if let Some(alias) = prefix.last() {
+                    imports.push(Import {
+                        alias: alias.clone(),
+                        module: prefix.join("::"),
+                        member: None,
+                    });
+                }
+            } else if !prefix.is_empty() {
+                imports.push(Import {
+                    alias: ident.clone(),
+                    module: prefix.join("::"),
+                    member: Some(ident),
+                });
+            }
+        }
+        syn::UseTree::Rename(rename) => {
+            let ident = rename.ident.to_string();
+            let alias = rename.rename.to_string();
+            if ident == "self" {
+                if !prefix.is_empty() {
+                    imports.push(Import {
+                        alias,
+                        module: prefix.join("::"),
+                        member: None,
+                    });
+                }
+            } else if !prefix.is_empty() {
+                imports.push(Import {
+                    alias,
+                    module: prefix.join("::"),
+                    member: Some(ident),
+                });
+            }
+        }
+        syn::UseTree::Group(group) => {
+            for item in &group.items {
+                collect_use_tree(prefix, item, imports);
+            }
+        }
+        syn::UseTree::Glob(_) => {
+            if !prefix.is_empty() {
+                imports.push(Import {
+                    alias: "*".to_owned(),
+                    module: prefix.join("::"),
+                    member: None,
+                });
+            }
+        }
+    }
+}
+
+struct RustCollector<'a> {
+    lines: Vec<&'a str>,
     scope: Vec<String>,
     facts: FileFacts,
 }
 
-impl RustCollector {
-    fn definition(&mut self, name: &str, kind: &'static str, span: proc_macro2::Span) {
+impl<'a> RustCollector<'a> {
+    fn new(source: &'a str) -> Self {
+        Self {
+            lines: source.lines().collect(),
+            scope: Vec::new(),
+            facts: FileFacts::default(),
+        }
+    }
+
+    fn definition_with_signature(
+        &mut self,
+        name: &str,
+        kind: &'static str,
+        span: proc_macro2::Span,
+        signature: String,
+    ) {
         let qualified = if self.scope.is_empty() {
             name.to_owned()
         } else {
@@ -344,12 +443,21 @@ impl RustCollector {
             kind: kind.to_owned(),
             line_start: span.start().line,
             line_end: span.end().line.max(span.start().line),
-            signature: String::new(),
+            signature,
         });
+    }
+
+    fn definition(&mut self, name: &str, kind: &'static str, span: proc_macro2::Span) {
+        self.definition_with_signature(name, kind, span, String::new());
     }
 }
 
-impl<'ast> Visit<'ast> for RustCollector {
+impl<'ast> Visit<'ast> for RustCollector<'_> {
+    fn visit_item_use(&mut self, node: &'ast syn::ItemUse) {
+        let mut prefix = Vec::new();
+        collect_use_tree(&mut prefix, &node.tree, &mut self.facts.imports);
+    }
+
     fn visit_item_mod(&mut self, node: &'ast syn::ItemMod) {
         let name = node.ident.to_string();
         self.definition(&name, "Module", node.span());
@@ -378,7 +486,8 @@ impl<'ast> Visit<'ast> for RustCollector {
         } else {
             "Function"
         };
-        self.definition(&name, kind, node.span());
+        let sig = rust_signature(&self.lines, node.sig.span());
+        self.definition_with_signature(&name, kind, node.span(), sig);
         self.scope.push(name);
         visit::visit_item_fn(self, node);
         self.scope.pop();
@@ -410,7 +519,8 @@ impl<'ast> Visit<'ast> for RustCollector {
 
     fn visit_trait_item_fn(&mut self, node: &'ast syn::TraitItemFn) {
         let name = node.sig.ident.to_string();
-        self.definition(&name, "Method", node.span());
+        let sig = rust_signature(&self.lines, node.sig.span());
+        self.definition_with_signature(&name, "Method", node.span(), sig);
         self.scope.push(name);
         visit::visit_trait_item_fn(self, node);
         self.scope.pop();
@@ -418,7 +528,8 @@ impl<'ast> Visit<'ast> for RustCollector {
 
     fn visit_impl_item_fn(&mut self, node: &'ast syn::ImplItemFn) {
         let name = node.sig.ident.to_string();
-        self.definition(&name, "Method", node.span());
+        let sig = rust_signature(&self.lines, node.sig.span());
+        self.definition_with_signature(&name, "Method", node.span(), sig);
         self.scope.push(name);
         visit::visit_impl_item_fn(self, node);
         self.scope.pop();
@@ -456,7 +567,7 @@ impl<'ast> Visit<'ast> for RustCollector {
 
 pub fn extract_rust(source: &str) -> Result<FileFacts, ParseError> {
     let file = syn::parse_file(source).map_err(|error| ParseError(error.to_string()))?;
-    let mut collector = RustCollector::default();
+    let mut collector = RustCollector::new(source);
     collector.visit_file(&file);
     Ok(collector.facts)
 }
@@ -471,5 +582,68 @@ pub fn extract(source: &str, language: &str) -> Result<FileFacts, ParseError> {
             .and_then(|language| crate::syntax::inspect(source, language))
             .map(|inspection| inspection.graph_facts())
             .map_err(|error| ParseError(error.to_string())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extract_rust_captures_use_imports_and_function_signatures() {
+        let src = r#"
+use crate::alpha::{self, beta, gamma as delta};
+use super::sibling::helper;
+
+pub fn compute(
+    x: usize,
+    y: &str,
+) -> bool {
+    delta(x) && helper(y)
+}
+
+struct Worker;
+impl Worker {
+    fn run(&self, limit: u32) -> usize {
+        beta(limit)
+    }
+}
+"#;
+        let facts = extract_rust(src).unwrap();
+        assert!(facts.imports.contains(&Import {
+            alias: "alpha".into(),
+            module: "crate::alpha".into(),
+            member: None,
+        }));
+        assert!(facts.imports.contains(&Import {
+            alias: "beta".into(),
+            module: "crate::alpha".into(),
+            member: Some("beta".into()),
+        }));
+        assert!(facts.imports.contains(&Import {
+            alias: "delta".into(),
+            module: "crate::alpha".into(),
+            member: Some("gamma".into()),
+        }));
+        assert!(facts.imports.contains(&Import {
+            alias: "helper".into(),
+            module: "super::sibling".into(),
+            member: Some("helper".into()),
+        }));
+        let compute = facts
+            .definitions
+            .iter()
+            .find(|d| d.qualified == "compute")
+            .unwrap();
+        assert_eq!(
+            compute.signature,
+            "pub fn compute( x: usize, y: &str, ) -> bool"
+        );
+        let run = facts
+            .definitions
+            .iter()
+            .find(|d| d.qualified == "Worker::run")
+            .unwrap();
+        assert_eq!(run.signature, "fn run(&self, limit: u32) -> usize");
     }
 }

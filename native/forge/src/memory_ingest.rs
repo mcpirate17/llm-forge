@@ -97,13 +97,32 @@ struct EmbeddingRows<'a> {
     tokens: u64,
 }
 impl EmbeddingRows<'_> {
+    fn write_row(
+        &self,
+        chunk: &(String, String, String, String),
+        hash: &str,
+        recipe: &str,
+        vector: Vec<f32>,
+        output: &mut Writer,
+    ) -> Result<()> {
+        let (source, path, title, text) = chunk;
+        output.value(
+            &json!({"schema_version":3,"source":source,"path":path,"title":title,"text":text,
+            "source_sha256":hash,"recipe_sha256":recipe,"vector":vector,
+            "embedding":{"fingerprint":self.fingerprint,"dimension":self.config.dimension,
+                "paid":false,"num_gpu":self.config.gpu_layers,"num_ctx":self.config.context_tokens,
+                "native_recipe":"forge-memory-v1","model":self.config.model}}),
+        )
+    }
+
     fn append(
         &mut self,
         input: &InputFile,
         hash: &str,
         text: &str,
+        previous: Option<&Previous>,
         output: &mut Writer,
-    ) -> Result<()> {
+    ) -> Result<usize> {
         let path = input.path.to_str().context("memory path must be UTF-8")?;
         let title = input
             .path
@@ -117,41 +136,64 @@ impl EmbeddingRows<'_> {
             title,
             &input.mode,
         );
+        let mut vectors: Vec<Option<Vec<f32>>> = Vec::with_capacity(chunks.len());
+        let mut misses: Vec<usize> = Vec::new();
+        let mut reused = 0;
+        for (index, (source, chunk_path, _, chunk_text)) in chunks.iter().enumerate() {
+            let cached = previous
+                .map(|old| old.reuse_chunk(source, chunk_path, &input.recipe_sha256, chunk_text))
+                .transpose()?
+                .flatten()
+                .filter(|vec| vec.len() == self.config.dimension);
+            if cached.is_some() {
+                reused += 1;
+                vectors.push(cached);
+            } else {
+                misses.push(index);
+                vectors.push(None);
+            }
+        }
         let mut start = 0;
-        while start < chunks.len() {
+        while start < misses.len() {
             ensure!(
                 Instant::now() < self.deadline,
                 "memory ingestion deadline expired"
             );
             let mut end = start;
             let mut bytes = 0;
-            while end < chunks.len() && end - start < 32 && bytes + chunks[end].3.len() <= 65536 {
-                bytes += chunks[end].3.len();
+            while end < misses.len()
+                && end - start < 32
+                && bytes + chunks[misses[end]].3.len() <= 65536
+            {
+                bytes += chunks[misses[end]].3.len();
                 end += 1;
             }
             ensure!(end > start, "memory chunk exceeds embedding batch bound");
-            let texts: Vec<_> = chunks[start..end]
+            let texts: Vec<_> = misses[start..end]
                 .iter()
-                .map(|row| row.3.as_str())
+                .map(|&index| chunks[index].3.as_str())
                 .collect();
             let batch = self.client.embed_batch(&texts, self.deadline)?;
             self.tokens = self
                 .tokens
                 .checked_add(batch.input_tokens_total)
                 .context("embedding token counter overflow")?;
-            for ((source, path, title, text), vector) in
-                chunks[start..end].iter().zip(batch.vectors)
-            {
-                output.value(&json!({"schema_version":3,"source":source,"path":path,"title":title,"text":text,
-                    "source_sha256":hash,"recipe_sha256":input.recipe_sha256,"vector":vector,
-                    "embedding":{"fingerprint":self.fingerprint,"dimension":self.config.dimension,
-                        "paid":false,"num_gpu":self.config.gpu_layers,"num_ctx":self.config.context_tokens,
-                        "native_recipe":"forge-memory-v1","model":self.config.model}}))?;
+            for (&index, vector) in misses[start..end].iter().zip(batch.vectors) {
+                vectors[index] = Some(vector);
                 self.embedded += 1;
             }
             start = end;
         }
-        Ok(())
+        for (chunk, vector) in chunks.iter().zip(vectors) {
+            self.write_row(
+                chunk,
+                hash,
+                &input.recipe_sha256,
+                vector.context("missing embedded chunk vector")?,
+                output,
+            )?;
+        }
+        Ok(reused)
     }
 }
 
@@ -252,6 +294,7 @@ struct Progress<'a> {
     embeddings: EmbeddingRows<'a>,
     captured: Vec<(&'a InputFile, String)>,
     reused: usize,
+    files_changed: bool,
     emitted: BTreeSet<(String, String)>,
 }
 fn process<'a>(
@@ -262,6 +305,7 @@ fn process<'a>(
     reuse: bool,
 ) -> Result<Progress<'a>> {
     let mut reused = 0;
+    let mut files_changed = false;
     let mut source_bytes = 0;
     let mut emitted = BTreeSet::new();
     let mut captured = Vec::new();
@@ -298,7 +342,15 @@ fn process<'a>(
         if let Some(count) = keep {
             reused += count;
         } else {
-            embeddings.append(input, snapshot.sha256(), snapshot.content(), &mut output)?;
+            files_changed = true;
+            let chunk_cache = if reuse { previous.as_ref() } else { None };
+            reused += embeddings.append(
+                input,
+                snapshot.sha256(),
+                snapshot.content(),
+                chunk_cache,
+                &mut output,
+            )?;
         }
         if output.count > before {
             emitted.insert((input.source.clone(), path.to_owned()));
@@ -311,6 +363,7 @@ fn process<'a>(
         embeddings,
         captured,
         reused,
+        files_changed,
         emitted,
     })
 }
@@ -329,6 +382,7 @@ fn finish(
         embeddings,
         captured,
         reused,
+        files_changed,
         emitted,
     } = progress;
     ensure!(output.count > 0, "memory ingestion produced no chunks");
@@ -353,6 +407,7 @@ fn finish(
     let removed = previous.as_ref().map_or(0, |old| old.removed(&emitted));
     let sources: Vec<_> = available.into_iter().collect();
     let changed = full
+        || files_changed
         || embeddings.embedded > 0
         || removed > 0
         || old

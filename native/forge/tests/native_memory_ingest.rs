@@ -394,3 +394,24 @@ fn public_ingest_search_and_inspect_work_without_path_or_an_interpreter() {
     assert_eq!(manifest["generation"], initial["generation"]);
     assert_eq!(worker.join().unwrap().len(), 6);
 }
+
+#[test]
+fn appending_heading_section_reuses_unchanged_chunks_in_modified_file() {
+    let fixture = Fixture::new(&[("notes", "heading")]);
+    let initial = format!(
+        "# First\n{}\n# Second\n{}\n",
+        "alpha ".repeat(80),
+        "beta ".repeat(80),
+    );
+    fixture.file("notes/journal.md", &initial);
+    let (first, _) = build(&fixture, dead(), &[2], &[], true);
+    assert_eq!((first.rows, first.reused, first.embedded), (2, 0, 2));
+
+    let appended = format!("{initial}# Third\n{}\n", "gamma ".repeat(80));
+    fixture.file("notes/journal.md", &appended);
+    let (second, requests) = build(&fixture, dead(), &[1], &[], false);
+    assert_eq!((second.rows, second.reused, second.embedded), (3, 2, 1));
+    assert!(second.changed);
+    assert_ne!(second.generation, first.generation);
+    assert_eq!(requests.len(), 3);
+}

@@ -1043,3 +1043,37 @@ fn a_change_in_a_path_or_workspace_dependency_selects_the_dependents_importers()
         );
     }
 }
+
+#[test]
+fn rust_use_imports_resolve_cross_file_calls_and_record_signatures() {
+    let fixture = Fixture::new();
+    fixture.write(
+        "Cargo.toml",
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n",
+    );
+    fixture.write(
+        "src/helper.rs",
+        "pub fn compute(value: usize) -> usize { value + 1 }\n",
+    );
+    fixture.write(
+        "src/caller.rs",
+        "use crate::helper::compute as run_compute;\npub fn entry(n: usize) -> usize { run_compute(n) }\n",
+    );
+    fixture.write("src/lib.rs", "pub mod helper;\npub mod caller;\n");
+    fixture.run(&["index"]);
+    let ctx = fixture.run(&["context", "src/helper.rs", "--symbol", "compute"]);
+    assert_eq!(ctx["graph_status"], "ok", "{ctx}");
+    assert_eq!(names(&ctx["callers"]), vec!["src/caller.rs::entry"]);
+    let conn = rusqlite::Connection::open(fixture.db()).unwrap();
+    let signature: String = conn
+        .query_row(
+            "SELECT signature FROM nodes WHERE qualified_name = 'src/helper.rs::compute'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(
+        signature.contains("pub fn compute(value: usize) -> usize"),
+        "unexpected Rust signature: {signature:?}"
+    );
+}
