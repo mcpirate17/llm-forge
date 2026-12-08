@@ -56,6 +56,17 @@ pub fn logs(input: &str) -> Projection {
     }
 }
 
+fn is_exception_line(line: &str) -> bool {
+    let Some((head, _)) = line.split_once(':') else {
+        return false;
+    };
+    !head.is_empty()
+        && head
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.')
+        && (head.ends_with("Error") || head.ends_with("Exception"))
+}
+
 fn severity(line: &str) -> (bool, bool) {
     // Cargo's JSON diagnostics contain escaped rendered text. Match its structured
     // level, while retaining the complete original line rather than inventing prose.
@@ -73,11 +84,19 @@ fn severity(line: &str) -> (bool, bool) {
         || line.starts_with("error[")
         || line.starts_with("fatal error:")
         || line.starts_with("FAILED:")
+        || line.starts_with("FAILED ")
+        || line.starts_with("ERROR:")
+        || line.starts_with("ERROR ")
+        || line.starts_with("Traceback (most recent call last):")
+        || line.starts_with("--- FAIL:")
+        || line.starts_with("panic:")
+        || (line.starts_with("test ") && line.ends_with("... FAILED"))
+        || (line.starts_with("thread '") && line.contains("' panicked at"))
         || line.contains(": error:")
         || line.contains(": fatal error:")
         || line.contains(": error C")
         || line.contains("undefined reference to")
-        || line.starts_with("ERROR:");
+        || is_exception_line(line);
     let warning = line.starts_with("warning:")
         || line.starts_with("warning[")
         || line.contains(": warning:")
@@ -129,4 +148,31 @@ pub fn diff(input: &str) -> Option<String> {
         text.push_str("[unchanged diff context omitted]\n");
     }
     (text.len() < input.len()).then_some(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retains_python_pytest_cargo_and_go_failures_outside_tail() {
+        let mut lines: Vec<String> = (0..30).map(|i| format!("ok line {i}")).collect();
+        lines.push("Traceback (most recent call last):".into());
+        lines.push("  File \"app.py\", line 12, in run".into());
+        lines.push("ValueError: bad input".into());
+        lines.push("FAILED tests/test_app.py::test_run - assert 1 == 2".into());
+        lines.push("test module::tests::case ... FAILED".into());
+        lines.push("--- FAIL: TestHandler (0.01s)".into());
+        lines.extend((30..60).map(|i| format!("trailing ok {i}")));
+        let projection = logs(&lines.join("\n"));
+        assert!(projection.errors >= 5, "errors={}", projection.errors);
+        assert!(projection.text.contains("ValueError: bad input"));
+        assert!(projection
+            .text
+            .contains("FAILED tests/test_app.py::test_run"));
+        assert!(projection
+            .text
+            .contains("test module::tests::case ... FAILED"));
+        assert!(projection.text.contains("--- FAIL: TestHandler"));
+    }
 }

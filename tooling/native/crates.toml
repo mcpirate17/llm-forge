@@ -1,8 +1,8 @@
 # Native production packages and the checked-in mutation-planner data fixtures.
 # Fixtures intentionally retain their exact source bytes; they are not lint targets.
 [crates]
-tested = ["native/conductor-native", "native/forge", "native/forge-cli", "native/slop-core"]
-linted = ["native/conductor-native", "native/forge", "native/forge-cli", "native/slop-core"]
+tested = ["native/conductor-native", "native/forge", "native/forge-cli", "native/product-value", "native/slop-core"]
+linted = ["native/conductor-native", "native/forge", "native/forge-cli", "native/product-value", "native/slop-core"]
 excluded = [
   "native/conductor-native/tests/fixtures/mutation_plan/case09_rust_inline_test/tree/crate_a",
   "native/conductor-native/tests/fixtures/mutation_plan/case10_rust_tests_dir/tree/crate_b",

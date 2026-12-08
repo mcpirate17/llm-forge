@@ -16,10 +16,14 @@
 
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 use std::sync::LazyLock;
 
 use regex::Regex;
+use rusqlite::{Connection, OpenFlags};
+
+/// Hard ceiling on filesystem entries visited while estimating destructive
+/// command impact inside a 3-second PreToolUse hook.
+const MAX_DU_ENTRIES: usize = 10_000;
 
 /// The two verdicts `_classify` returns (Python's `tier: Literal["allow", "soft_warn"]`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -103,7 +107,12 @@ fn du_summary(path: &str) -> (i64, String) {
     }
     let mut files: i64 = 0;
     let mut total: u64 = 0;
-    for entry in walkdir::WalkDir::new(p).follow_links(false).min_depth(1) {
+    for entry in walkdir::WalkDir::new(p)
+        .follow_links(false)
+        .min_depth(1)
+        .into_iter()
+        .take(MAX_DU_ENTRIES)
+    {
         let Ok(entry) = entry else { continue };
         // Follow symlinks the same way `Path.is_file()`/`Path.stat()` do: a
         // symlink to a file counts (with the target's size); a symlink to a
@@ -119,27 +128,42 @@ fn du_summary(path: &str) -> (i64, String) {
     (files, human_size(total))
 }
 
+fn is_valid_sql_identifier(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+}
+
+/// Read-only whole-table row count via embedded `rusqlite`.
+///
+/// Never shells out to `sqlite3` and never evaluates an untrusted `WHERE`
+/// clause: running arbitrary SQL from a proposed Bash command inside a
+/// `PreToolUse` hook would execute untrusted statements before user approval.
 fn sql_row_count(db_path: &str, table: &str, where_clause: Option<&str>) -> Option<i64> {
-    if !Path::new(db_path).exists() {
+    if where_clause.is_some() || !is_valid_sql_identifier(table) {
         return None;
     }
-    let mut sql = format!("SELECT COUNT(*) FROM {table}");
-    if let Some(where_clause) = where_clause {
-        sql.push_str(" WHERE ");
-        sql.push_str(where_clause);
-    }
-    let output = Command::new("sqlite3")
-        .arg(db_path)
-        .arg(&sql)
-        .output()
-        .ok()?;
-    if !output.status.success() {
+    let path = Path::new(db_path);
+    if !path.is_file() {
         return None;
     }
-    String::from_utf8_lossy(&output.stdout)
-        .trim()
-        .parse::<i64>()
-        .ok()
+    let conn = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .ok()?;
+    conn.pragma_update(None, "query_only", true).ok()?;
+    let exists: Option<i64> = conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1 LIMIT 1",
+            [table],
+            |row| row.get(0),
+        )
+        .ok();
+    exists?;
+    let sql = format!("SELECT COUNT(*) FROM \"{table}\"");
+    conn.query_row(&sql, [], |row| row.get(0)).ok()
 }
 
 fn strip_quotes(token: &str) -> &str {
@@ -324,5 +348,42 @@ mod tests {
         );
         std::fs::remove_dir_all(&base).unwrap();
         std::fs::remove_dir_all(&outside).unwrap();
+    }
+
+    #[test]
+    fn sql_row_count_never_executes_where_clause_or_mutations() {
+        let dir =
+            std::env::temp_dir().join(format!("forge-impact-sqli-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("victim.db");
+        let conn = Connection::open(&db).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT);
+             INSERT INTO items (name) VALUES ('a'), ('b'), ('c');",
+        )
+        .unwrap();
+        drop(conn);
+
+        // Whole-table DELETE still reports the read-only row count.
+        assert_eq!(sql_row_count(db.to_str().unwrap(), "items", None), Some(3));
+
+        // Any WHERE clause (including stacked SQL injection) is never executed.
+        let injected = format!(
+            r#"sqlite3 {} "DELETE FROM items WHERE 1=1; DROP TABLE items; --""#,
+            db.display()
+        );
+        let (tier, text) = classify(&injected);
+        assert_eq!(tier, Tier::SoftWarn);
+        assert!(!text.contains("rows"), "must not run WHERE count: {text}");
+
+        // The table and all rows must remain completely untouched.
+        let verify = Connection::open(&db).unwrap();
+        let remaining: i64 = verify
+            .query_row("SELECT COUNT(*) FROM items", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(remaining, 3);
+        drop(verify);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

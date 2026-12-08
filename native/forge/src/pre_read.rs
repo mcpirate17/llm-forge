@@ -9,6 +9,10 @@ use std::io::Read;
 use std::path::Path;
 
 const THRESHOLD_LINES: usize = 400;
+/// Cap synchronous scanning inside the 3-second PreToolUse hook once the file
+/// has already crossed `THRESHOLD_LINES`, avoiding reading giant generated
+/// files to EOF.
+const MAX_SCAN_BYTES: usize = 4 * 1024 * 1024;
 const CODE_SUFFIXES: &[&str] = &["py", "rs", "c", "cc", "cpp", "h", "hpp", "ts", "js", "sh"];
 
 fn quiet() -> Value {
@@ -44,6 +48,10 @@ fn count_file(path: &Path) -> std::io::Result<(usize, usize)> {
             .filter(|&&byte| byte == b'\n')
             .count();
         bytes += count;
+        if bytes >= MAX_SCAN_BYTES && lines >= THRESHOLD_LINES {
+            let total_bytes = usize::try_from(file.metadata()?.len()).unwrap_or(bytes);
+            return Ok((lines, total_bytes.max(bytes)));
+        }
     }
 }
 

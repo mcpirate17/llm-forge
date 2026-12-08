@@ -173,7 +173,7 @@ fn successful_draft_sends_fixed_request_and_has_verifiable_provenance() {
         ("stream", json!(false)),
         ("format", json!("json")),
         ("think", json!(false)),
-        ("keep_alive", json!(-1)),
+        ("keep_alive", json!("5m")),
     ] {
         assert_eq!(sent[key], value);
     }

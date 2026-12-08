@@ -27,15 +27,41 @@ struct Entry {
     published: watch::Receiver<bool>,
 }
 
+enum Slot {
+    Starting {
+        fingerprint: String,
+        ready: watch::Receiver<Option<std::result::Result<Session, String>>>,
+    },
+    Ready(Entry),
+}
+
+impl Slot {
+    fn is_active(&self) -> bool {
+        match self {
+            Slot::Starting { .. } => true,
+            Slot::Ready(entry) => entry.session.status().phase == Phase::Running,
+        }
+    }
+}
+
 pub struct Terminals {
     policy: Arc<Policy>,
     state: Arc<state::State>,
     parent: PathBuf,
     journal: Journal,
     pool: Blocking,
-    entries: Mutex<BTreeMap<String, Entry>>,
+    entries: Mutex<BTreeMap<String, Slot>>,
     fatal: watch::Sender<Option<String>>,
     stopping: Arc<AtomicBool>,
+}
+
+enum Reservation {
+    Reused(Session),
+    WaitStarting(watch::Receiver<Option<std::result::Result<Session, String>>>),
+    Reserved {
+        command: Vec<String>,
+        notify: watch::Sender<Option<std::result::Result<Session, String>>>,
+    },
 }
 
 #[derive(Deserialize, serde::Serialize)]
@@ -84,33 +110,39 @@ impl Terminals {
         }
     }
 
-    pub async fn spawn(self: &Arc<Self>, input: &str) -> Result<Value> {
-        let args: Spawn = serde_json::from_str(input)?;
-        crate::task_store::validate_id(&args.id)?;
-        policy::arguments(&args.arguments)?;
-        let fingerprint = format!("{:x}", Sha256::digest(serde_json::to_vec(&args)?));
+    async fn reserve_slot(&self, args: &Spawn, fingerprint: &str) -> Result<Reservation> {
         let mut entries = self.entries.lock().await;
         ensure!(
             !self.stopping.load(Ordering::Acquire),
             "harness is stopping"
         );
         if let Some(existing) = entries.get(&args.id) {
-            ensure!(
-                existing.fingerprint == fingerprint,
-                "session id was already used with different arguments"
-            );
-            return Ok(json!({"id":args.id,"reused":true,"status":existing.session.status()}));
+            match existing {
+                Slot::Ready(entry) => {
+                    ensure!(
+                        entry.fingerprint == fingerprint,
+                        "session id was already used with different arguments"
+                    );
+                    return Ok(Reservation::Reused(entry.session.clone()));
+                }
+                Slot::Starting {
+                    fingerprint: existing_fp,
+                    ready,
+                } => {
+                    ensure!(
+                        existing_fp == fingerprint,
+                        "session id was already used with different arguments"
+                    );
+                    return Ok(Reservation::WaitStarting(ready.clone()));
+                }
+            }
         }
         ensure!(
             entries.len() < self.policy.max_retained_sessions,
             "terminal replay capacity exhausted"
         );
         ensure!(
-            entries
-                .values()
-                .filter(|e| e.session.status().phase == Phase::Running)
-                .count()
-                < self.policy.max_sessions,
+            entries.values().filter(|slot| slot.is_active()).count() < self.policy.max_sessions,
             "active terminal capacity exhausted"
         );
         let program = self
@@ -121,13 +153,46 @@ impl Terminals {
         let mut command = vec![program.executable.to_string_lossy().into_owned()];
         command.extend(program.fixed_arguments.clone());
         command.extend(args.arguments.clone());
-        self.journal
-            .start(args.id.clone(), command, 60, self.policy.max_tasks)
-            .await?;
+        let (notify, ready) = watch::channel(None);
+        entries.insert(
+            args.id.clone(),
+            Slot::Starting {
+                fingerprint: fingerprint.to_string(),
+                ready,
+            },
+        );
+        Ok(Reservation::Reserved { command, notify })
+    }
+
+    async fn abort_slot(
+        &self,
+        id: &str,
+        notify: &watch::Sender<Option<std::result::Result<Session, String>>>,
+        message: String,
+    ) {
+        self.entries.lock().await.remove(id);
+        notify.send_replace(Some(Err(message)));
+    }
+
+    async fn complete_launch(
+        self: Arc<Self>,
+        args: Spawn,
+        fingerprint: String,
+        command: Vec<String>,
+        notify: watch::Sender<Option<std::result::Result<Session, String>>>,
+    ) {
+        let id = args.id.clone();
+        if let Err(error) = self
+            .journal
+            .start(id.clone(), command, 60, self.policy.max_tasks)
+            .await
+        {
+            self.abort_slot(&id, &notify, format!("{error:#}")).await;
+            return;
+        }
         let policy = self.policy.clone();
         let state = self.state.clone();
         let parent = self.parent.clone();
-        let id = args.id.clone();
         let spawned = self
             .pool
             .run(move || launch(&policy, &state, &parent, args))
@@ -135,22 +200,30 @@ impl Terminals {
         let (session, worker) = match spawned {
             Ok(value) => value,
             Err(error) => {
-                self.journal
-                    .fail(id, format!("launch failed: {error:#}"))
-                    .await?;
-                return Err(error);
+                self.abort_slot(&id, &notify, format!("launch failed: {error:#}"))
+                    .await;
+                if let Err(journal_err) = self
+                    .journal
+                    .fail(id.clone(), format!("launch failed: {error:#}"))
+                    .await
+                {
+                    eprintln!(
+                        "forge harness: failed to record terminal launch failure for {id}: {journal_err:#}"
+                    );
+                }
+                return;
             }
         };
-        let status = session.status();
         let (published, receipt_ready) = watch::channel(false);
-        entries.insert(
+        self.entries.lock().await.insert(
             id.clone(),
-            Entry {
+            Slot::Ready(Entry {
                 fingerprint,
                 session: session.clone(),
                 published: receipt_ready,
-            },
+            }),
         );
+        notify.send_replace(Some(Ok(session.clone())));
         let owner = self.clone();
         let monitor_id = id.clone();
         tokio::spawn(async move {
@@ -163,7 +236,34 @@ impl Terminals {
                     .send_replace(Some(format!("session {monitor_id}: {error:#}")));
             }
         });
-        Ok(json!({"id":id,"reused":false,"status":status}))
+    }
+
+    pub async fn spawn(self: &Arc<Self>, input: &str) -> Result<Value> {
+        let args: Spawn = serde_json::from_str(input)?;
+        crate::task_store::validate_id(&args.id)?;
+        policy::arguments(&args.arguments)?;
+        let id = args.id.clone();
+        let fingerprint = format!("{:x}", Sha256::digest(serde_json::to_vec(&args)?));
+        let (reused, mut ready) = match self.reserve_slot(&args, &fingerprint).await? {
+            Reservation::Reused(session) => {
+                return Ok(json!({"id":id,"reused":true,"status":session.status()}));
+            }
+            Reservation::WaitStarting(ready) => (true, ready),
+            Reservation::Reserved { command, notify } => {
+                let ready = notify.subscribe();
+                let owner = self.clone();
+                tokio::spawn(owner.complete_launch(args, fingerprint, command, notify));
+                (false, ready)
+            }
+        };
+        let outcome = ready
+            .wait_for(|state| state.is_some())
+            .await
+            .context("in-flight terminal launch abandoned")?
+            .clone()
+            .expect("wait_for ensured Some");
+        let session = outcome.map_err(anyhow::Error::msg)?;
+        Ok(json!({"id":id,"reused":reused,"status":session.status()}))
     }
 
     async fn monitor(
@@ -192,12 +292,28 @@ impl Terminals {
 
     pub async fn interact(&self, name: &str, input: &str) -> Result<Value> {
         let args: Interaction = serde_json::from_str(input)?;
-        let session = self
+        let slot = self
             .entries
             .lock()
             .await
             .get(&args.id)
-            .map(|e| e.session.clone());
+            .map(|slot| match slot {
+                Slot::Ready(entry) => Ok(entry.session.clone()),
+                Slot::Starting { ready, .. } => Err(ready.clone()),
+            });
+        let session = match slot {
+            Some(Ok(session)) => Some(session),
+            Some(Err(mut ready)) => {
+                let outcome = ready
+                    .wait_for(|state| state.is_some())
+                    .await
+                    .context("in-flight terminal launch abandoned")?
+                    .clone()
+                    .expect("wait_for ensured Some");
+                Some(outcome.map_err(anyhow::Error::msg)?)
+            }
+            None => None,
+        };
         let Some(session) = session else {
             ensure!(
                 matches!(name, "terminal_info" | "terminal_close"),
@@ -239,12 +355,28 @@ impl Terminals {
     }
 
     pub async fn close_all(&self) -> Result<()> {
+        let pending: Vec<_> = self
+            .entries
+            .lock()
+            .await
+            .values()
+            .filter_map(|slot| match slot {
+                Slot::Starting { ready, .. } => Some(ready.clone()),
+                Slot::Ready(_) => None,
+            })
+            .collect();
+        for mut ready in pending {
+            let _ = ready.wait_for(|state| state.is_some()).await;
+        }
         let sessions: Vec<_> = self
             .entries
             .lock()
             .await
             .values()
-            .map(|e| (e.session.clone(), e.published.clone()))
+            .filter_map(|slot| match slot {
+                Slot::Ready(entry) => Some((entry.session.clone(), entry.published.clone())),
+                Slot::Starting { .. } => None,
+            })
             .collect();
         let mut workers = tokio::task::JoinSet::new();
         for (session, mut receipt) in sessions {

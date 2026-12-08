@@ -255,7 +255,10 @@ fn execute(
         args.review.selection.profile = Some(crate::candidate_plan::Profile::Full);
     }
     if args.review.selection.base_ref.is_none() {
-        args.review.selection.base_ref = Some("origin/w7-trident-program".into());
+        let branch =
+            conductor_native::project_paths::integration_branch(args.review.selection.repository())
+                .unwrap_or_else(|_| "main".to_string());
+        args.review.selection.base_ref = Some(format!("origin/{branch}"));
     }
     let selection = Selection::load(&args.review.selection)?;
     admit(&args, &selection)?;

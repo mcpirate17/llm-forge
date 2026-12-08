@@ -112,42 +112,163 @@ fn has_force(args: &[String]) -> bool {
         .any(|a| a == "-f" || (a.starts_with("--force") && a != "--force-with-lease"))
 }
 
+fn is_env_assignment(token: &str) -> bool {
+    let Some((key, _)) = token.split_once('=') else {
+        return false;
+    };
+    !key.is_empty()
+        && key
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        && !key.as_bytes()[0].is_ascii_digit()
+}
+
+/// Strip transparent command wrappers (`env`, `sudo`, `command`, `nohup`,
+/// `nice`, `time`, `exec`, `builtin`, and leading `VAR=val` assignments) so
+/// destructive commands cannot bypass command-position matching.
+fn unwrap_command(mut argv: &[String]) -> &[String] {
+    for _ in 0..8 {
+        while let Some(first) = argv.first() {
+            if is_env_assignment(first) {
+                argv = &argv[1..];
+            } else {
+                break;
+            }
+        }
+        let Some(first) = argv.first() else {
+            return argv;
+        };
+        let exe = basename(first);
+        let next = match exe {
+            "env" => skip_wrapper_args(&argv[1..], &["-u", "-C", "-S"], true),
+            "sudo" => skip_wrapper_args(
+                &argv[1..],
+                &["-u", "-g", "-C", "-p", "-h", "-r", "-t", "-T", "-U"],
+                true,
+            ),
+            "command" | "builtin" => skip_wrapper_args(&argv[1..], &[], false),
+            "nohup" | "time" => skip_wrapper_args(&argv[1..], &[], false),
+            "nice" => skip_wrapper_args(&argv[1..], &["-n"], false),
+            "exec" => skip_wrapper_args(&argv[1..], &["-a"], false),
+            _ => return argv,
+        };
+        if next.len() == argv.len() {
+            return argv;
+        }
+        argv = next;
+    }
+    argv
+}
+
+fn skip_wrapper_args<'a>(
+    args: &'a [String],
+    value_flags: &[&str],
+    allow_env_assignments: bool,
+) -> &'a [String] {
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if arg == "--" {
+            return &args[i + 1..];
+        }
+        if value_flags.contains(&arg) {
+            i += 2;
+            continue;
+        }
+        if arg.starts_with('-') && arg != "-" {
+            i += 1;
+            continue;
+        }
+        if allow_env_assignments && is_env_assignment(arg) {
+            i += 1;
+            continue;
+        }
+        return &args[i..];
+    }
+    &[]
+}
+
+/// Skip global git options (`-C <dir>`, `-c k=v`, `--no-pager`, `--git-dir`,
+/// etc.) to find `(subcommand, subcommand_args)`.
+fn git_subcommand(args: &[String]) -> Option<(&str, &[String])> {
+    const VALUE_FLAGS: &[&str] = &[
+        "-C",
+        "-c",
+        "--git-dir",
+        "--work-tree",
+        "--namespace",
+        "--config-env",
+        "--super-prefix",
+        "--attr-source",
+    ];
+    let mut i = 0;
+    while i < args.len() {
+        let arg = args[i].as_str();
+        if arg == "--" {
+            return None;
+        }
+        if VALUE_FLAGS.contains(&arg) {
+            i += 2;
+            continue;
+        }
+        if arg.starts_with('-') {
+            i += 1;
+            continue;
+        }
+        return Some((arg, &args[i + 1..]));
+    }
+    None
+}
+
+fn shell_c_payload(args: &[String]) -> Option<&str> {
+    for (index, arg) in args.iter().enumerate() {
+        if arg == "--" {
+            break;
+        }
+        let has_c_flag = arg == "-c"
+            || (arg.starts_with('-') && !arg.starts_with("--") && arg[1..].contains('c'));
+        if has_c_flag {
+            return args.get(index + 1).map(String::as_str);
+        }
+    }
+    None
+}
+
 /// Return a block reason for one command's argv, or `None` to allow.
 pub(crate) fn check_command(argv: &[String]) -> Option<String> {
+    let argv = unwrap_command(argv);
     if argv.is_empty() {
         return None;
     }
     let exe = basename(&argv[0]).to_string();
     let args = &argv[1..];
 
-    // bash -c "<payload>" -- re-check the payload as its own command line.
+    // bash -c / bash -lc "<payload>" -- re-check the payload as its own command line.
     if SHELL_RUNNERS.contains(&exe.as_str()) {
-        if let Some(index) = args.iter().position(|a| a == "-c") {
-            if let Some(payload) = args.get(index + 1) {
-                return check(payload);
-            }
+        if let Some(payload) = shell_c_payload(args) {
+            return check(payload);
         }
     }
 
-    if exe == "git" && !args.is_empty() {
-        let sub = args[0].as_str();
-        let rest = &args[1..];
-        if sub == "push" && has_force(rest) {
-            return Some(REASON_PUSH_FORCE.to_string());
-        }
-        if sub == "reset" && rest.iter().any(|a| a == "--hard") {
-            return Some(REASON_RESET_HARD.to_string());
-        }
-        // Only SHORT flags are char-tested: "--dry-run" contains a "d" and
-        // must not be mistaken for the destructive -d.
-        let clean_hit = rest.iter().any(|a| {
-            (a.starts_with("--") && a == "--force")
-                || (a.starts_with('-')
-                    && !a.starts_with("--")
-                    && a[1..].chars().any(|c| "fdxX".contains(c)))
-        });
-        if sub == "clean" && clean_hit {
-            return Some(REASON_GIT_CLEAN.to_string());
+    if exe == "git" {
+        if let Some((sub, rest)) = git_subcommand(args) {
+            if sub == "push" && has_force(rest) {
+                return Some(REASON_PUSH_FORCE.to_string());
+            }
+            if sub == "reset" && rest.iter().any(|a| a == "--hard") {
+                return Some(REASON_RESET_HARD.to_string());
+            }
+            // Only SHORT flags are char-tested: "--dry-run" contains a "d" and
+            // must not be mistaken for the destructive -d.
+            let clean_hit = rest.iter().any(|a| {
+                (a.starts_with("--") && a == "--force")
+                    || (a.starts_with('-')
+                        && !a.starts_with("--")
+                        && a[1..].chars().any(|c| "fdxX".contains(c)))
+            });
+            if sub == "clean" && clean_hit {
+                return Some(REASON_GIT_CLEAN.to_string());
+            }
         }
     }
 
@@ -302,5 +423,22 @@ mod tests {
         assert!(blocked(r#"git push --force origin master "oops"#));
         assert!(blocked(r#"git reset --hard "oops"#));
         assert!(!blocked(r#"echo "hello"#));
+    }
+
+    #[test]
+    fn blocks_git_global_flags_combined_shell_flags_and_wrappers() {
+        assert!(blocked("git -C /repo push --force origin main"));
+        assert!(blocked("git --no-pager reset --hard HEAD~1"));
+        assert!(blocked("git -c core.sshCommand=x clean -fd"));
+        assert!(!blocked("git -C /repo push --force-with-lease origin main"));
+        assert!(blocked(r#"bash -lc "git push --force""#));
+        assert!(blocked("sh -ec 'rm -rf /'"));
+        assert!(!blocked(r#"bash -lc "ls -la""#));
+        assert!(blocked("env rm -rf /"));
+        assert!(blocked("env FOO=1 git push -f origin main"));
+        assert!(blocked("command rm -rf /etc"));
+        assert!(blocked("sudo -u root rm -rf /"));
+        assert!(blocked("FOO=bar git reset --hard"));
+        assert!(!blocked("env FOO=1 ls -la"));
     }
 }

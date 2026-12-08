@@ -15,6 +15,7 @@ use tokio::time::{sleep, Instant, Sleep};
 
 const MAX_CONNECTIONS: usize = 16;
 const IDLE_TIMEOUT: Duration = Duration::from_secs(12);
+const HEADER_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct BoundedListener {
     inner: TcpListener,
@@ -29,7 +30,7 @@ impl BoundedListener {
             inner,
             permits: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
             idle_timeout: IDLE_TIMEOUT,
-            header_timeout: None,
+            header_timeout: Some(HEADER_TIMEOUT),
         }
     }
 
@@ -39,7 +40,7 @@ impl BoundedListener {
             inner,
             permits: Arc::new(Semaphore::new(max_connections)),
             idle_timeout,
-            header_timeout: Some(Duration::from_secs(5)),
+            header_timeout: Some(HEADER_TIMEOUT),
         }
     }
 }
@@ -236,6 +237,7 @@ mod tests {
                 .unwrap();
             let mut bounded = BoundedListener::new(listener);
             let (mut stream, _) = bounded.accept().await;
+            assert!(stream.header.is_some());
             assert_eq!(bounded.permits.available_permits(), MAX_CONNECTIONS - 1);
             stream.idle = Box::pin(sleep(Duration::from_millis(10)));
             let mut bytes = [0; 1];

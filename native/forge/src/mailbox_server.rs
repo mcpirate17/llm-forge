@@ -7,7 +7,7 @@ mod io;
 use anyhow::{ensure, Context, Result};
 use axum::body::{to_bytes, Body};
 use axum::extract::State;
-use axum::http::{Request, StatusCode};
+use axum::http::{header, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -25,7 +25,7 @@ const MAX_BODY_BYTES: usize = 262_144;
 const MAX_REQUEST_BYTES: usize = 1_376_256;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(12);
 const MAX_ACTIVE_REQUESTS: usize = 16;
-const MAX_DB_WRITERS: usize = 2;
+const MAX_DB_WRITERS: usize = 1;
 
 #[derive(Args)]
 pub struct ServeArgs {
@@ -83,6 +83,46 @@ fn rpc_error(id: Value, status: StatusCode, code: i64, message: &str) -> Respons
         "error":{"code":code,"message":message}})),
     )
         .into_response()
+}
+
+fn rpc_retryable_error(id: Value, message: &str) -> Response {
+    (
+        StatusCode::SERVICE_UNAVAILABLE,
+        [(header::RETRY_AFTER, "1")],
+        Json(json!({"jsonrpc":"2.0","id":id,
+        "error":{"code":-32000,"message":message}})),
+    )
+        .into_response()
+}
+
+fn is_transient_storage_error(error: &anyhow::Error) -> bool {
+    for cause in error.chain() {
+        if let Some(rusqlite::Error::SqliteFailure(err, _)) =
+            cause.downcast_ref::<rusqlite::Error>()
+        {
+            if matches!(
+                err.code,
+                rusqlite::ErrorCode::DatabaseBusy
+                    | rusqlite::ErrorCode::DatabaseLocked
+                    | rusqlite::ErrorCode::SystemIoFailure
+                    | rusqlite::ErrorCode::DiskFull
+            ) {
+                return true;
+            }
+        }
+        if let Some(io_err) = cause.downcast_ref::<std::io::Error>() {
+            if matches!(
+                io_err.kind(),
+                std::io::ErrorKind::WouldBlock
+                    | std::io::ErrorKind::TimedOut
+                    | std::io::ErrorKind::Interrupted
+            ) {
+                return true;
+            }
+        }
+    }
+    let lowered = error.to_string().to_ascii_lowercase();
+    lowered.contains("database is locked") || lowered.contains("database is busy")
 }
 
 fn random_message_id() -> Result<String> {
@@ -297,6 +337,9 @@ async fn process_rpc(state: &ServerState, request: Request<Body>) -> Response {
                     "recipient":state.record.name}}]}}}))
             .into_response()
         }
+        Ok(Err(error)) if is_transient_storage_error(&error) => {
+            rpc_retryable_error(id, &error.to_string())
+        }
         Ok(Err(error)) => rpc_error(id, StatusCode::OK, -32603, &error.to_string()),
         Err(error) => rpc_error(
             id,
@@ -376,4 +419,30 @@ pub fn serve(args: ServeArgs, state_dir: PathBuf) -> Result<()> {
             None => serving.await.context("A2A HTTP server stopped"),
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transient_sqlite_errors_map_to_http_503_with_retry_after() {
+        let busy = anyhow::Error::new(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY),
+            Some("database is locked".to_string()),
+        ));
+        assert!(is_transient_storage_error(&busy));
+        let response = rpc_retryable_error(json!(1), &busy.to_string());
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            response
+                .headers()
+                .get(header::RETRY_AFTER)
+                .and_then(|v| v.to_str().ok()),
+            Some("1")
+        );
+
+        let deterministic = anyhow::anyhow!("conflicting duplicate message_id");
+        assert!(!is_transient_storage_error(&deterministic));
+    }
 }

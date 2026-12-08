@@ -4,7 +4,10 @@ use super::{
     reuse::Reuse,
     Manifest, Store, MAX_CHUNK_BYTES,
 };
-use crate::{embedding, source_file::SourceRoot};
+use crate::{
+    embedding,
+    source_file::{Snapshot, SourceRoot},
+};
 use anyhow::{ensure, Context, Result};
 use conductor_native::{
     syntax::{self, Language},
@@ -321,6 +324,7 @@ pub fn refresh_with_progress(
         root: SourceRoot::open(source)?,
         file: 0,
         span: 0,
+        cached_source: None,
         pending: VecDeque::new(),
         failed: false,
         deadline,
@@ -356,6 +360,11 @@ pub fn refresh_with_progress(
     })
 }
 
+/// Upper bound on total buffered rows (reused + fresh) per `fill()` call so
+/// heavily reused plans stay bounded in memory while still packing full fresh
+/// embedding batches up to `batch.max_inputs`.
+const MAX_FILL_ITEMS: usize = 4096;
+
 struct EmbeddedRows<'a> {
     batch: BatchPolicy,
     client: embedding::Client,
@@ -365,6 +374,7 @@ struct EmbeddedRows<'a> {
     root: SourceRoot,
     file: usize,
     span: usize,
+    cached_source: Option<(usize, Snapshot)>,
     pending: VecDeque<(EmbeddingRow, bool)>,
     failed: bool,
     deadline: Instant,
@@ -372,27 +382,54 @@ struct EmbeddedRows<'a> {
     observer: &'a mut dyn FnMut(RefreshProgress) -> Result<()>,
 }
 impl EmbeddedRows<'_> {
-    fn fill(&mut self) -> Result<()> {
-        let mut items = Vec::new();
-        let mut texts = Vec::new();
-        let mut misses = Vec::new();
-        let mut bytes = 0;
-        while self.file < self.plan.files.len() && items.len() < self.batch.max_inputs {
-            let planned = &self.plan.files[self.file];
-            if self.span == planned.spans.len() {
-                self.file += 1;
-                self.span = 0;
-                continue;
-            }
+    fn current_source(&mut self) -> Result<&Snapshot> {
+        let index = self.file;
+        let needs_load = self
+            .cached_source
+            .as_ref()
+            .is_none_or(|(cached, _)| *cached != index);
+        if needs_load {
+            let planned = &self.plan.files[index];
             let source = self.root.read(Path::new(&planned.path))?;
             ensure!(
                 source.sha256() == planned.source_sha256,
                 "source changed after planning: {}",
                 planned.path
             );
-            while self.span < planned.spans.len() && items.len() < self.batch.max_inputs {
+            self.cached_source = Some((index, source));
+        }
+        Ok(&self.cached_source.as_ref().expect("source loaded above").1)
+    }
+
+    fn fill(&mut self) -> Result<()> {
+        let mut items = Vec::new();
+        let mut texts = Vec::new();
+        let mut misses = Vec::new();
+        let mut bytes = 0;
+        while self.file < self.plan.files.len()
+            && texts.len() < self.batch.max_inputs
+            && items.len() < MAX_FILL_ITEMS
+        {
+            if self.span == self.plan.files[self.file].spans.len() {
+                self.file += 1;
+                self.span = 0;
+                self.cached_source = None;
+                continue;
+            }
+            let _ = self.current_source()?;
+            let source_content = self
+                .cached_source
+                .as_ref()
+                .expect("source loaded above")
+                .1
+                .content();
+            let planned = &self.plan.files[self.file];
+            while self.span < planned.spans.len()
+                && texts.len() < self.batch.max_inputs
+                && items.len() < MAX_FILL_ITEMS
+            {
                 let [start, end] = planned.spans[self.span];
-                let text = &source.content()[start..end];
+                let text = &source_content[start..end];
                 ensure!(
                     !text.is_empty() && text.len() <= MAX_CHUNK_BYTES && !text.contains('\0'),
                     "embedding input is empty, oversized, or contains NUL"

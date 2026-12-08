@@ -134,15 +134,62 @@ fn bash_command(payload: &Value) -> String {
 }
 
 fn state_dir() -> PathBuf {
-    let raw =
-        std::env::var("CRG_GATE_STATE_DIR").unwrap_or_else(|_| "/tmp/claude-crg-gate".to_string());
-    PathBuf::from(raw)
+    if let Ok(raw) = std::env::var("CRG_GATE_STATE_DIR") {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    if let Ok(xdg) = std::env::var("XDG_STATE_HOME") {
+        let trimmed = xdg.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed).join("llm-forge").join("crg-gate");
+        }
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        let trimmed = home.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed)
+                .join(".local")
+                .join("state")
+                .join("llm-forge")
+                .join("crg-gate");
+        }
+    }
+    #[cfg(unix)]
+    let leaf = format!("llm-forge-crg-gate-{}", unsafe { libc::geteuid() });
+    #[cfg(not(unix))]
+    let leaf = "llm-forge-crg-gate".to_string();
+    std::env::temp_dir().join(leaf)
 }
 
 fn ensure_state_dir() -> std::io::Result<PathBuf> {
     let dir = state_dir();
-    std::fs::create_dir_all(&dir)?;
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+        let mut builder = std::fs::DirBuilder::new();
+        builder.mode(0o700).recursive(true);
+        builder.create(&dir)?;
+        let meta = std::fs::symlink_metadata(&dir)?;
+        if !meta.file_type().is_dir() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "gate state_dir is not a real directory",
+            ));
+        }
+        if meta.uid() != unsafe { libc::geteuid() } {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "gate state_dir is not owned by current user",
+            ));
+        }
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir_all(&dir)?;
+    }
     Ok(dir)
 }
 

@@ -54,7 +54,7 @@ impl Config {
                 && (128..=32768).contains(&self.context_tokens)
                 && (1..=256).contains(&self.threads)
                 && self.gpu_layers <= 256
-                && (1..=60).contains(&self.timeout_seconds),
+                && (1..=300).contains(&self.timeout_seconds),
             "invalid embedding identity, dimensions, resources, or deadline"
         );
         Ok(())

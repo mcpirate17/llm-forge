@@ -11,9 +11,10 @@
 //! an unreadable or corrupt previous value reads as 0, and the new total is
 //! written back as `"<total>\n"`.
 
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -35,19 +36,55 @@ pub const ADVICE: &str =
 /// `hook_output` alone (e.g. `post_tool_zero_start_parity.rs`, whose cases
 /// pass the state dir explicitly) -- the same pattern `interpreter.rs`'s
 /// `project_root` established.
+pub(crate) fn default_gate_state_dir() -> PathBuf {
+    if let Ok(raw) = std::env::var("CRG_GATE_STATE_DIR") {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed);
+        }
+    }
+    if let Ok(xdg) = std::env::var("XDG_STATE_HOME") {
+        let trimmed = xdg.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed).join("llm-forge").join("crg-gate");
+        }
+    }
+    if let Ok(home) = std::env::var("HOME") {
+        let trimmed = home.trim();
+        if !trimmed.is_empty() {
+            return PathBuf::from(trimmed)
+                .join(".local")
+                .join("state")
+                .join("llm-forge")
+                .join("crg-gate");
+        }
+    }
+    #[cfg(unix)]
+    let leaf = format!("llm-forge-crg-gate-{}", unsafe { libc::geteuid() });
+    #[cfg(not(unix))]
+    let leaf = "llm-forge-crg-gate".to_string();
+    std::env::temp_dir().join(leaf)
+}
+
 #[allow(dead_code)]
 pub fn state_dir() -> PathBuf {
-    let raw =
-        std::env::var("CRG_GATE_STATE_DIR").unwrap_or_else(|_| "/tmp/claude-crg-gate".to_string());
-    let path = PathBuf::from(raw);
+    let path = default_gate_state_dir();
     let mut builder = std::fs::DirBuilder::new();
-    use std::os::unix::fs::DirBuilderExt;
-    builder.mode(0o700).recursive(true);
-    let _ = builder.create(&path);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700));
+        use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+        builder.mode(0o700).recursive(true);
+        let _ = builder.create(&path);
+        if let Ok(meta) = std::fs::symlink_metadata(&path) {
+            let euid = unsafe { libc::geteuid() };
+            if meta.file_type().is_dir() && meta.uid() == euid {
+                let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700));
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = builder.recursive(true).create(&path);
     }
     path
 }
@@ -86,30 +123,75 @@ pub fn response_chars(value: &Value, limit: usize) -> usize {
     total
 }
 
-/// `step_tokens`: the env override or the default; an unparseable value
-/// fails loud (Python's `int(...)` `ValueError`), not silently.
+/// `step_tokens`: the env override or the default; an unparseable or zero
+/// value fails loud rather than panicking on divide-by-zero.
 fn step_tokens() -> Result<u64> {
     let raw = std::env::var(STEP_ENV).unwrap_or_default();
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Ok(DEFAULT_STEP);
     }
-    trimmed
+    let parsed: u64 = trimmed
         .parse()
-        .with_context(|| format!("{STEP_ENV} is not an integer: {trimmed:?}"))
+        .with_context(|| format!("{STEP_ENV} is not an integer: {trimmed:?}"))?;
+    if parsed == 0 {
+        bail!("{STEP_ENV} must be positive: {trimmed:?}");
+    }
+    Ok(parsed)
 }
 
-/// `tally`: add `tokens` to the session ledger, returning
-/// `(previous_total, new_total)`.
+/// `tally`: add `tokens` to the session ledger under an exclusive file lock
+/// with `O_NOFOLLOW` and `0o600`, returning `(previous_total, new_total)`.
 pub(crate) fn tally(state_dir: &Path, key: &str, tokens: u64) -> std::io::Result<(u64, u64)> {
-    let path = state_dir.join(format!("{key}.read-tokens"));
-    let previous = std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| text.trim().parse().ok())
-        .unwrap_or(0);
-    let new_total = previous + tokens;
-    std::fs::write(&path, format!("{new_total}\n"))?;
-    Ok((previous, new_total))
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+        let meta = std::fs::symlink_metadata(state_dir)?;
+        if !meta.file_type().is_dir() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "read-budget state_dir is not a real directory",
+            ));
+        }
+        if meta.uid() != unsafe { libc::geteuid() } {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "read-budget state_dir is not owned by current user",
+            ));
+        }
+        let path = state_dir.join(format!("{key}.read-tokens"));
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(&path)?;
+        use std::os::fd::AsRawFd;
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let mut text = String::new();
+        file.read_to_string(&mut text)?;
+        let previous = text.trim().parse::<u64>().unwrap_or(0);
+        let new_total = previous.saturating_add(tokens);
+        file.set_len(0)?;
+        file.seek(SeekFrom::Start(0))?;
+        writeln!(file, "{new_total}")?;
+        file.flush()?;
+        Ok((previous, new_total))
+    }
+    #[cfg(not(unix))]
+    {
+        let path = state_dir.join(format!("{key}.read-tokens"));
+        let previous = std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|text| text.trim().parse::<u64>().ok())
+            .unwrap_or(0);
+        let new_total = previous.saturating_add(tokens);
+        std::fs::write(&path, format!("{new_total}\n"))?;
+        Ok((previous, new_total))
+    }
 }
 
 /// Python's `f"{value:,}"`: thousands-separated decimal.
@@ -290,6 +372,23 @@ pub(crate) mod tests {
         let err = hook_output(&payload, &dir).unwrap_err().to_string();
         std::env::remove_var(STEP_ENV);
         assert!(err.contains("READ_BUDGET_STEP_TOKENS"), "{err}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn zero_step_fails_loud_instead_of_panicking() {
+        let _guard = ENV_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        std::env::set_var(STEP_ENV, "0");
+        let dir = scratch("zerostep");
+        let payload = json!({
+            "session_id": "s-zero", "tool_name": "Read",
+            "tool_response": {"text": "z".repeat(4000)},
+        });
+        let err = hook_output(&payload, &dir).unwrap_err().to_string();
+        std::env::remove_var(STEP_ENV);
+        assert!(err.contains("must be positive"), "{err}");
         std::fs::remove_dir_all(&dir).ok();
     }
 }
