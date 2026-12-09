@@ -1,6 +1,6 @@
 {
 	"_comment": "Baseline of known duplicate-code pairs, keyed by a content hash of the duplicated fragment (not line numbers). The staged gate only fails on pairs NOT in this file. Regenerate with `python conductor/run_duplicate_audit.py --tool <name> --save-baseline` after a deliberate refactor changes the known clone set; never hand-edit to hide a new duplicate.",
-	"count": 127,
+	"count": 80,
 	"entries": {
 		"native/conductor-native/src/a2a_compaction.rs::native/conductor-native/src/a2a_retention.rs::645b09f7f68aa1ea": {
 			"files": [
@@ -36,20 +36,6 @@
 				"native/conductor-native/src/tooling_boundary.rs"
 			],
 			"lines": 26
-		},
-		"native/conductor-native/src/context_telemetry.rs::native/conductor-native/src/context_telemetry.rs::39b39be9562e2682": {
-			"files": [
-				"native/conductor-native/src/context_telemetry.rs",
-				"native/conductor-native/src/context_telemetry.rs"
-			],
-			"lines": 6
-		},
-		"native/conductor-native/src/context_telemetry.rs::native/conductor-native/src/context_telemetry.rs::da5d9f5645c70707": {
-			"files": [
-				"native/conductor-native/src/context_telemetry.rs",
-				"native/conductor-native/src/context_telemetry.rs"
-			],
-			"lines": 9
 		},
 		"native/conductor-native/src/duplicate_bodies.rs::native/conductor-native/src/guardrail_ast.rs::4bdaff5894e497d5": {
 			"files": [
@@ -171,31 +157,52 @@
 			"lines": 12
 		},
 		"native/forge/src/dispatch.rs::native/forge/src/dispatch.rs::27ad2e4ce8100b12": {
-			"files": ["native/forge/src/dispatch.rs", "native/forge/src/dispatch.rs"],
+			"files": [
+				"native/forge/src/dispatch.rs",
+				"native/forge/src/dispatch.rs"
+			],
 			"lines": 9
 		},
 		"native/forge/src/dispatch.rs::native/forge/src/dispatch.rs::30f49e58bc4aa2b4": {
-			"files": ["native/forge/src/dispatch.rs", "native/forge/src/dispatch.rs"],
+			"files": [
+				"native/forge/src/dispatch.rs",
+				"native/forge/src/dispatch.rs"
+			],
 			"lines": 15
 		},
 		"native/forge/src/dispatch.rs::native/forge/src/dispatch.rs::43f3ebb2b041fac7": {
-			"files": ["native/forge/src/dispatch.rs", "native/forge/src/dispatch.rs"],
+			"files": [
+				"native/forge/src/dispatch.rs",
+				"native/forge/src/dispatch.rs"
+			],
 			"lines": 8
 		},
 		"native/forge/src/dispatch.rs::native/forge/src/dispatch.rs::aa97e85944da4310": {
-			"files": ["native/forge/src/dispatch.rs", "native/forge/src/dispatch.rs"],
+			"files": [
+				"native/forge/src/dispatch.rs",
+				"native/forge/src/dispatch.rs"
+			],
 			"lines": 8
 		},
 		"native/forge/src/handlers.rs::native/forge/src/handlers.rs::1f567b9ad3b5df75": {
-			"files": ["native/forge/src/handlers.rs", "native/forge/src/handlers.rs"],
+			"files": [
+				"native/forge/src/handlers.rs",
+				"native/forge/src/handlers.rs"
+			],
 			"lines": 8
 		},
 		"native/forge/src/handlers.rs::native/forge/src/handlers.rs::bd58b317f5c7212a": {
-			"files": ["native/forge/src/handlers.rs", "native/forge/src/handlers.rs"],
+			"files": [
+				"native/forge/src/handlers.rs",
+				"native/forge/src/handlers.rs"
+			],
 			"lines": 7
 		},
 		"native/forge/src/handlers.rs::native/forge/src/handlers.rs::fbcdc9e737b9629d": {
-			"files": ["native/forge/src/handlers.rs", "native/forge/src/handlers.rs"],
+			"files": [
+				"native/forge/src/handlers.rs",
+				"native/forge/src/handlers.rs"
+			],
 			"lines": 12
 		},
 		"native/forge/src/identity.rs::native/forge/src/ownership.rs::1733435e7c6ad5ab": {
@@ -269,7 +276,10 @@
 			"lines": 12
 		},
 		"native/forge/src/route.rs::native/forge/src/route.rs::64df51588b720964": {
-			"files": ["native/forge/src/route.rs", "native/forge/src/route.rs"],
+			"files": [
+				"native/forge/src/route.rs",
+				"native/forge/src/route.rs"
+			],
 			"lines": 12
 		},
 		"native/forge/src/session_end.rs::native/forge/src/subagent_stop.rs::4faeeb21104b502c": {
@@ -462,7 +472,10 @@
 			"lines": 9
 		},
 		"native/slop-core/src/lib.rs::native/slop-core/src/lib.rs::4683f2f00f3e6574": {
-			"files": ["native/slop-core/src/lib.rs", "native/slop-core/src/lib.rs"],
+			"files": [
+				"native/slop-core/src/lib.rs",
+				"native/slop-core/src/lib.rs"
+			],
 			"lines": 7
 		},
 		"native/slop-core/src/rules.rs::native/slop-core/src/rules.rs::09b9a128235203b0": {
@@ -521,70 +534,10 @@
 			],
 			"lines": 8
 		},
-		"src/conductor/candidate_review/cargo_lint_files.py::src/conductor/candidate_review/clang_files.py::443526411e831689": {
-			"files": [
-				"src/conductor/candidate_review/cargo_lint_files.py",
-				"src/conductor/candidate_review/clang_files.py"
-			],
-			"lines": 9
-		},
-		"src/conductor/candidate_review/import_declaration.py::src/conductor/candidate_review/import_declaration.py::92520c188944162d": {
-			"files": [
-				"src/conductor/candidate_review/import_declaration.py",
-				"src/conductor/candidate_review/import_declaration.py"
-			],
-			"lines": 6
-		},
-		"src/conductor/candidate_review/import_declaration.py::src/conductor/candidate_review/import_declaration.py::dc885163e3ce7c7e": {
-			"files": [
-				"src/conductor/candidate_review/import_declaration.py",
-				"src/conductor/candidate_review/import_declaration.py"
-			],
-			"lines": 12
-		},
 		"src/conductor/candidate_review/model.py::src/conductor/mutation_campaign_model.py::1380f5ca50e96311": {
 			"files": [
 				"src/conductor/candidate_review/model.py",
 				"src/conductor/mutation_campaign_model.py"
-			],
-			"lines": 9
-		},
-		"src/conductor/candidate_review/test_cargo_audit_files.py::src/conductor/candidate_review/test_cargo_audit_files.py::c1ba2e4e2b24a37c": {
-			"files": [
-				"src/conductor/candidate_review/test_cargo_audit_files.py",
-				"src/conductor/candidate_review/test_cargo_audit_files.py"
-			],
-			"lines": 12
-		},
-		"src/conductor/candidate_review/test_cargo_audit_files.py::src/conductor/candidate_review/test_cargo_audit_files.py::f9b658b8c53264c4": {
-			"files": [
-				"src/conductor/candidate_review/test_cargo_audit_files.py",
-				"src/conductor/candidate_review/test_cargo_audit_files.py"
-			],
-			"lines": 14
-		},
-		"src/conductor/candidate_review/test_command_runner.py::src/conductor/candidate_review/test_graph_selection.py::eae15de56b99b1ce": {
-			"files": [
-				"src/conductor/candidate_review/test_command_runner.py",
-				"src/conductor/candidate_review/test_graph_selection.py"
-			],
-			"lines": 17
-		},
-		"src/conductor/cpu_embed.py::src/conductor/cpu_embed.py::8518b9bab9670f0b": {
-			"files": ["src/conductor/cpu_embed.py", "src/conductor/cpu_embed.py"],
-			"lines": 13
-		},
-		"src/conductor/current_work_guard.py::src/conductor/local_ai_policy.py::165dda03d5bb367e": {
-			"files": [
-				"src/conductor/current_work_guard.py",
-				"src/conductor/local_ai_policy.py"
-			],
-			"lines": 11
-		},
-		"src/conductor/graph_context.py::src/conductor/graph_context.py::fa881bdbf0c74db7": {
-			"files": [
-				"src/conductor/graph_context.py",
-				"src/conductor/graph_context.py"
 			],
 			"lines": 9
 		},
@@ -608,258 +561,6 @@
 				"src/conductor/reuse/file_families.py"
 			],
 			"lines": 16
-		},
-		"src/conductor/reuse/test_detector_scan_native.py::src/conductor/reuse/test_detector_scan_native.py::3677092660af78fe": {
-			"files": [
-				"src/conductor/reuse/test_detector_scan_native.py",
-				"src/conductor/reuse/test_detector_scan_native.py"
-			],
-			"lines": 25
-		},
-		"src/conductor/reuse/test_detector_scan_native.py::src/conductor/reuse/test_detector_scan_native.py::5d7c32d262abfaff": {
-			"files": [
-				"src/conductor/reuse/test_detector_scan_native.py",
-				"src/conductor/reuse/test_detector_scan_native.py"
-			],
-			"lines": 19
-		},
-		"src/conductor/test_a2a_session_start.py::src/conductor/test_a2a_session_start.py::44e9cfecd3ce6ea2": {
-			"files": [
-				"src/conductor/test_a2a_session_start.py",
-				"src/conductor/test_a2a_session_start.py"
-			],
-			"lines": 6
-		},
-		"src/conductor/test_agent_a2a.py::src/conductor/test_agent_a2a.py::7e8fd5eaed114357": {
-			"files": [
-				"src/conductor/test_agent_a2a.py",
-				"src/conductor/test_agent_a2a.py"
-			],
-			"lines": 6
-		},
-		"src/conductor/test_agent_a2a.py::src/conductor/test_agent_a2a.py::b7102f94ded097c8": {
-			"files": [
-				"src/conductor/test_agent_a2a.py",
-				"src/conductor/test_agent_a2a.py"
-			],
-			"lines": 11
-		},
-		"src/conductor/test_agent_a2a.py::src/conductor/test_agent_a2a.py::cbafc5d226b09aae": {
-			"files": [
-				"src/conductor/test_agent_a2a.py",
-				"src/conductor/test_agent_a2a.py"
-			],
-			"lines": 10
-		},
-		"src/conductor/test_audit_root.py::src/conductor/test_workspace_runtime_matrix.py::6cf134a4ef18dd89": {
-			"files": [
-				"src/conductor/test_audit_root.py",
-				"src/conductor/test_workspace_runtime_matrix.py"
-			],
-			"lines": 10
-		},
-		"src/conductor/test_candidate_review_call_and_evidence.py::src/conductor/test_candidate_review_call_and_evidence.py::5d22c6323ab8747b": {
-			"files": [
-				"src/conductor/test_candidate_review_call_and_evidence.py",
-				"src/conductor/test_candidate_review_call_and_evidence.py"
-			],
-			"lines": 9
-		},
-		"src/conductor/test_candidate_review_crate_version.py::src/conductor/test_candidate_review_crate_version.py::a9d53c32b5f954a7": {
-			"files": [
-				"src/conductor/test_candidate_review_crate_version.py",
-				"src/conductor/test_candidate_review_crate_version.py"
-			],
-			"lines": 21
-		},
-		"src/conductor/test_candidate_review_crate_version.py::src/conductor/test_candidate_review_crate_version.py::b10a2d8dadff2bb9": {
-			"files": [
-				"src/conductor/test_candidate_review_crate_version.py",
-				"src/conductor/test_candidate_review_crate_version.py"
-			],
-			"lines": 17
-		},
-		"src/conductor/test_candidate_review_crate_version.py::src/conductor/test_candidate_review_crate_version.py::d903668d2790810d": {
-			"files": [
-				"src/conductor/test_candidate_review_crate_version.py",
-				"src/conductor/test_candidate_review_crate_version.py"
-			],
-			"lines": 15
-		},
-		"src/conductor/test_candidate_review_crate_version.py::src/conductor/test_candidate_review_crate_version.py::de589b3dfab41152": {
-			"files": [
-				"src/conductor/test_candidate_review_crate_version.py",
-				"src/conductor/test_candidate_review_crate_version.py"
-			],
-			"lines": 15
-		},
-		"src/conductor/test_candidate_review_crate_version.py::src/conductor/test_candidate_review_crate_version.py::f6e4007f0c64d016": {
-			"files": [
-				"src/conductor/test_candidate_review_crate_version.py",
-				"src/conductor/test_candidate_review_crate_version.py"
-			],
-			"lines": 21
-		},
-		"src/conductor/test_candidate_review_hardening.py::src/conductor/test_candidate_review_structure_audit.py::23b116a7a97f6265": {
-			"files": [
-				"src/conductor/test_candidate_review_hardening.py",
-				"src/conductor/test_candidate_review_structure_audit.py"
-			],
-			"lines": 10
-		},
-		"src/conductor/test_candidate_review_scan_coverage.py::src/conductor/test_candidate_review_structure_audit.py::1cbaaf0e5d87601e": {
-			"files": [
-				"src/conductor/test_candidate_review_scan_coverage.py",
-				"src/conductor/test_candidate_review_structure_audit.py"
-			],
-			"lines": 11
-		},
-		"src/conductor/test_candidate_review_structure_audit.py::src/conductor/test_candidate_review_structure_audit.py::48ce9373629d7de3": {
-			"files": [
-				"src/conductor/test_candidate_review_structure_audit.py",
-				"src/conductor/test_candidate_review_structure_audit.py"
-			],
-			"lines": 13
-		},
-		"src/conductor/test_candidate_review_structure_audit.py::src/conductor/test_candidate_review_structure_audit.py::cf4e4f93c8aa9ae8": {
-			"files": [
-				"src/conductor/test_candidate_review_structure_audit.py",
-				"src/conductor/test_candidate_review_structure_audit.py"
-			],
-			"lines": 12
-		},
-		"src/conductor/test_check_protected_deletes.py::src/conductor/test_dead_tests.py::4f0c1e9a22bca194": {
-			"files": [
-				"src/conductor/test_check_protected_deletes.py",
-				"src/conductor/test_dead_tests.py"
-			],
-			"lines": 11
-		},
-		"src/conductor/test_check_protected_deletes.py::src/conductor/test_workspace_runtime_matrix.py::30ff1f9d5001f5bc": {
-			"files": [
-				"src/conductor/test_check_protected_deletes.py",
-				"src/conductor/test_workspace_runtime_matrix.py"
-			],
-			"lines": 13
-		},
-		"src/conductor/test_check_protected_deletes.py::src/conductor/test_workspace_runtime_matrix.py::f96215c6b9535c5e": {
-			"files": [
-				"src/conductor/test_check_protected_deletes.py",
-				"src/conductor/test_workspace_runtime_matrix.py"
-			],
-			"lines": 13
-		},
-		"src/conductor/test_duplicate_bodies_native.py::src/conductor/test_duplicate_bodies_native.py::70f007cf13c8f4eb": {
-			"files": [
-				"src/conductor/test_duplicate_bodies_native.py",
-				"src/conductor/test_duplicate_bodies_native.py"
-			],
-			"lines": 11
-		},
-		"src/conductor/test_import_ablation.py::src/conductor/test_import_ablation.py::fe9535a6544a75c4": {
-			"files": [
-				"src/conductor/test_import_ablation.py",
-				"src/conductor/test_import_ablation.py"
-			],
-			"lines": 6
-		},
-		"src/conductor/test_memory_auto_index.py::src/conductor/test_memory_auto_index.py::a986fc545ba64bb8": {
-			"files": [
-				"src/conductor/test_memory_auto_index.py",
-				"src/conductor/test_memory_auto_index.py"
-			],
-			"lines": 14
-		},
-		"src/conductor/test_memory_auto_index.py::src/conductor/test_memory_auto_index.py::dc8a4217b2f14379": {
-			"files": [
-				"src/conductor/test_memory_auto_index.py",
-				"src/conductor/test_memory_auto_index.py"
-			],
-			"lines": 10
-		},
-		"src/conductor/test_package_resources.py::src/conductor/test_package_resources.py::5f7b500728070427": {
-			"files": [
-				"src/conductor/test_package_resources.py",
-				"src/conductor/test_package_resources.py"
-			],
-			"lines": 8
-		},
-		"src/conductor/test_probe_budget.py::src/conductor/test_slop_gate.py::c19734c7d2306302": {
-			"files": [
-				"src/conductor/test_probe_budget.py",
-				"src/conductor/test_slop_gate.py"
-			],
-			"lines": 19
-		},
-		"src/conductor/test_slop_ledger.py::src/conductor/test_slop_ledger.py::df0de155dc63f53a": {
-			"files": [
-				"src/conductor/test_slop_ledger.py",
-				"src/conductor/test_slop_ledger.py"
-			],
-			"lines": 14
-		},
-		"src/conductor/test_vulture_audit.py::src/conductor/test_vulture_audit.py::3d5520331fd3025b": {
-			"files": [
-				"src/conductor/test_vulture_audit.py",
-				"src/conductor/test_vulture_audit.py"
-			],
-			"lines": 11
-		},
-		"src/conductor/test_workspace_runtime_matrix.py::src/conductor/test_workspace_runtime_matrix.py::0df7c204a7ec1836": {
-			"files": [
-				"src/conductor/test_workspace_runtime_matrix.py",
-				"src/conductor/test_workspace_runtime_matrix.py"
-			],
-			"lines": 11
-		},
-		"src/conductor/test_workspace_runtime_matrix.py::src/conductor/test_workspace_runtime_matrix.py::5ec422965e4a11e4": {
-			"files": [
-				"src/conductor/test_workspace_runtime_matrix.py",
-				"src/conductor/test_workspace_runtime_matrix.py"
-			],
-			"lines": 15
-		},
-		"src/conductor/test_workspace_runtime_matrix.py::src/conductor/test_workspace_runtime_matrix.py::910ab89ec82a1651": {
-			"files": [
-				"src/conductor/test_workspace_runtime_matrix.py",
-				"src/conductor/test_workspace_runtime_matrix.py"
-			],
-			"lines": 21
-		},
-		"src/conductor/test_workspace_runtime_matrix.py::src/conductor/test_workspace_runtime_matrix.py::eb007d9c4a41622a": {
-			"files": [
-				"src/conductor/test_workspace_runtime_matrix.py",
-				"src/conductor/test_workspace_runtime_matrix.py"
-			],
-			"lines": 19
-		},
-		"src/conductor/workspace_launcher_smokes.py::src/conductor/workspace_launcher_smokes.py::b3dc066ef3c37621": {
-			"files": [
-				"src/conductor/workspace_launcher_smokes.py",
-				"src/conductor/workspace_launcher_smokes.py"
-			],
-			"lines": 17
-		},
-		"src/tooling/hooks/agent/test_crg_gate.py::src/tooling/hooks/agent/test_crg_gate.py::42ec53e87ccbabbb": {
-			"files": [
-				"src/tooling/hooks/agent/test_crg_gate.py",
-				"src/tooling/hooks/agent/test_crg_gate.py"
-			],
-			"lines": 14
-		},
-		"src/tooling/hooks/claude/_post_edit_audit.py::src/tooling/hooks/claude/_pre_read_skeleton.py::82f924c6ad493e22": {
-			"files": [
-				"src/tooling/hooks/claude/_post_edit_audit.py",
-				"src/tooling/hooks/claude/_pre_read_skeleton.py"
-			],
-			"lines": 18
-		},
-		"src/tooling/hooks/dispatch/bench.py::src/tooling/hooks/dispatch/doctor.py::65932f18e26f6894": {
-			"files": [
-				"src/tooling/hooks/dispatch/bench.py",
-				"src/tooling/hooks/dispatch/doctor.py"
-			],
-			"lines": 9
 		}
 	}
 }
