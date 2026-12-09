@@ -212,32 +212,26 @@ enum Command {
         #[command(subcommand)]
         action: ReceiptCommand,
     },
-    /// Cost ledger commands (`docs/design/cost_ledger.md`).
+    /// Cost ledger ingestion, rollups, budgets and audit reports.
     Ledger {
         #[command(subcommand)]
         action: LedgerCommand,
     },
-    /// Routing-policy decision for one `Agent` dispatch (`docs/roadmap.md`
-    /// Phase 3 step 2).
+    /// Evaluate routing policy and token caps for an agent dispatch.
     Route(route::RouteArgs),
-    /// Install/uninstall/inspect forge's entries in a host's Claude Code
-    /// settings (`docs/roadmap.md` Phase 4).
+    /// Install, inspect or remove forge hook entries in host settings.
     Hooks {
         #[command(subcommand)]
         action: hooks_install::HooksCommand,
     },
-    /// Verify a native host install end to end: settings, binaries,
-    /// ledger, policy, and a live hook roundtrip (`docs/roadmap.md`
-    /// Phase 4 item 2c).
+    /// Verify a native host install end to end: settings, binaries, ledger, policy and a live hook roundtrip.
     Doctor(doctor::DoctorArgs),
-    /// The SessionStart pair ported from `conductor.active_state` and
-    /// `conductor.session_preamble` (`docs/roadmap.md` Phase 4 item 2f).
+    /// Manage session state, task briefs, journals, preambles and closing handoffs.
     Session {
         #[command(subcommand)]
         action: SessionCommand,
     },
-    /// FTS5 note index: `forge notes index|search` (`docs/roadmap.md`
-    /// Phase 4 item 2h).
+    /// Index and search repository markdown notes with FTS5.
     Notes {
         #[command(subcommand)]
         action: notes_index::NotesCommand,
@@ -271,30 +265,22 @@ enum LedgerCommand {
     Budget(ledger::budget::BudgetArgs),
     /// Parse transcript or telemetry JSONL file(s) into ledger summaries.
     Read(ledger::ReadArgs),
-    /// Roll transcript/telemetry JSONL up into `turn_attribution`,
-    /// `session_rollup` and `hook_rollup` (design step 2), and -- when
-    /// `--repo` is given -- `agent_rollup` (design step 4).
+    /// Roll transcript and telemetry JSONL into turn, session, hook and agent tables.
     Rollup(ledger::rollup::RollupArgs),
-    /// Scan a repo's `git log --first-parent main` into one JSONL row per
-    /// landed commit (design step 4).
+    /// Scan a repository's first-parent main history into one JSONL row per landed commit.
     Landed(ledger::landed::LandedArgs),
-    /// Compute the three budget-ratchet metrics over a trailing window and
-    /// compare (or, with `--record`, replace) the baseline receipt (design
-    /// step 5).
+    /// Compute trailing budget-ratchet metrics and compare or record the baseline receipt.
     Audit(ledger::audit::AuditArgs),
-    /// Retire day files older than the retention window: archive the
-    /// aggregates, drop the raw tables (design section 2 "Storage").
+    /// Retire day files older than the retention window while preserving aggregates.
     Prune(ledger::prune::PruneArgs),
-    /// Calibration harness (design step 3): sample turns for the Python
-    /// shim that measures the byte-proportional split's error bound.
+    /// Sample turns to calibrate byte-proportional token attribution bounds.
     Calibrate {
         #[command(subcommand)]
         action: ledger::calibrate::CalibrateCommand,
     },
-    /// `SubagentStop`-triggered narrow upsert of one `task_dispatch` row
-    /// from a single subagent transcript (Phase 3 step 3, item 1).
+    /// Upsert one `task_dispatch` row from a single subagent transcript.
     RollupAgent(ledger::agent_upsert::AgentUpsertArgs),
-    /// Per-tier aggregation over `task_dispatch` (Phase 3 step 3, item 4).
+    /// Per-tier cost and dispatch aggregation over `task_dispatch`.
     Report(ledger::report::ReportArgs),
 }
 
