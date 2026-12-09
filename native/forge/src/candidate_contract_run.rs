@@ -303,10 +303,15 @@ pub(crate) fn run(
             "slop_core",
         )?);
     }
+    let forge_manifest = if snapshot.join("native/forge-cli/Cargo.toml").is_file() {
+        "native/forge-cli/Cargo.toml"
+    } else {
+        FORGE
+    };
     let forge = build(
         runtime,
         snapshot,
-        FORGE,
+        forge_manifest,
         &["--bin", "forge"],
         "forge",
         true,

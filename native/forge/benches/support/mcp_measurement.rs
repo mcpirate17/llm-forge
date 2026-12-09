@@ -112,8 +112,9 @@ pub fn input_identity(state: &Path, binary: &Path) -> Result<Value> {
     }
     let mut build_inputs = serde_json::Map::new();
     for name in [
+        "Cargo.toml",
+        "Cargo.lock",
         "native/forge/Cargo.toml",
-        "native/forge/Cargo.lock",
         "native/forge-cli/Cargo.toml",
         "native/forge/benches/harness.rs",
         "native/forge/benches/support/mcp_measurement.rs",

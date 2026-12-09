@@ -339,11 +339,22 @@ fn preview_workspace(root: &Path, target: &str) -> PathBuf {
     fs::write(root.join(".venv/bin/python"), "not an executable\n").unwrap();
     fs::write(root.join(".gitignore"), ".venv/\n").unwrap();
     fs::create_dir_all(root.join("native/forge/src")).unwrap();
-    fs::write(root.join("native/forge/Cargo.toml"),
-        "[package]\nname='forge'\nversion='0.1.0'\nedition='2021'\nautobins=false\nbuild=false\n[workspace]\nmembers=['../forge-cli']\ndefault-members=['.','../forge-cli']\nexclude=['../conductor-native','../slop-core']\nresolver='2'\n").unwrap();
+    fs::write(
+        root.join("Cargo.toml"),
+        "[workspace]\nmembers=['native/forge','native/forge-cli']\ndefault-members=['native/forge','native/forge-cli']\nresolver='2'\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("native/forge/Cargo.toml"),
+        "[package]\nname='forge'\nversion='0.1.0'\nedition='2021'\nautobins=false\nbuild=false\n",
+    )
+    .unwrap();
     fs::create_dir_all(root.join("native/forge-cli")).unwrap();
-    fs::write(root.join("native/forge-cli/Cargo.toml"),
-        "[package]\nname='forge-cli'\nversion='0.1.0'\nedition='2021'\nworkspace='../forge'\nautobins=false\n[[bin]]\nname='forge'\npath='../forge/src/main.rs'\n[dependencies]\nforge={path='../forge'}\n").unwrap();
+    fs::write(
+        root.join("native/forge-cli/Cargo.toml"),
+        "[package]\nname='forge-cli'\nversion='0.1.0'\nedition='2021'\nautobins=false\n[[bin]]\nname='forge'\npath='../forge/src/main.rs'\n[dependencies]\nforge={path='../forge'}\n",
+    )
+    .unwrap();
     fs::create_dir(root.join(".cargo")).unwrap();
     fs::write(
         root.join(".cargo/config.toml"),
@@ -362,7 +373,7 @@ fn preview_workspace(root: &Path, target: &str) -> PathBuf {
             "generate-lockfile",
             "--offline",
             "--manifest-path",
-            "native/forge/Cargo.toml"
+            "Cargo.toml"
         ])
         .current_dir(root)
         .status()

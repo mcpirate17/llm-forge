@@ -286,13 +286,11 @@ fn source_tree_fingerprint(
     }
     for name in source_fingerprint::SOURCE_TREES {
         let base = format!("native/{name}/");
-        for suffix in ["Cargo.toml", "Cargo.lock"] {
-            let required = format!("{base}{suffix}");
-            ensure!(
-                files.contains_key(required.as_str()),
-                "candidate native source inventory is incomplete: {required}"
-            );
-        }
+        let required = format!("{base}Cargo.toml");
+        ensure!(
+            files.contains_key(required.as_str()),
+            "candidate native source inventory is incomplete: {required}"
+        );
         let prefix = format!("{base}src/");
         ensure!(
             files.keys().any(|path| path.starts_with(&prefix)),

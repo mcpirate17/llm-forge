@@ -317,7 +317,7 @@ mod tests {
             std::fs::write(file, contents).unwrap();
         };
         for name in SOURCE_TREES {
-            for suffix in ["Cargo.toml", "Cargo.lock", "src/lib.rs"] {
+            for suffix in ["Cargo.toml", "src/lib.rs"] {
                 write(&format!("native/{name}/{suffix}"), "original");
             }
         }
@@ -335,9 +335,10 @@ mod tests {
         write("native/forge/src/process_group.rs", "original");
         assert_eq!(first, current());
         for path in [
-            "native/forge/Cargo.lock",
+            "Cargo.toml",
+            "Cargo.lock",
             "native/forge-cli/build.rs",
-            EXTRA_FILES[3],
+            "ledger/routing_policy.toml",
             "src/conductor/memory_sources.toml",
             "src/conductor/embedding_routes.toml",
         ] {

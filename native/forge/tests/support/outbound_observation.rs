@@ -171,8 +171,9 @@ pub fn identity(state: &Path, binary: &Path, fixture: &Path, request: &Value) ->
     let git = git2::Repository::open(&repo).unwrap();
     let mut build = serde_json::Map::new();
     for path in [
+        "Cargo.toml",
+        "Cargo.lock",
         "native/forge/Cargo.toml",
-        "native/forge/Cargo.lock",
         "native/forge-cli/Cargo.toml",
         "native/forge/tests/native_outbound_mcp.rs",
         "native/forge/tests/support/outbound_mcp_server.rs",

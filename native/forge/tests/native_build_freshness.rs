@@ -16,12 +16,13 @@ impl Fixture {
             .as_nanos();
         let fixture =
             Self(std::env::temp_dir().join(format!("forge-stamp-{}-{unique}", std::process::id())));
+        fixture.write("Cargo.toml", "[workspace]\nmembers=[]\n");
+        fixture.write("Cargo.lock", "version = 4\n");
         for name in ["forge", "conductor-native", "slop-core"] {
             fixture.write(
                 &format!("native/{name}/Cargo.toml"),
                 &format!("[package]\nname='{name}'\n"),
             );
-            fixture.write(&format!("native/{name}/Cargo.lock"), "version = 4\n");
             fixture.write(
                 &format!("native/{name}/src/lib.rs"),
                 "pub fn fixture() {}\n",

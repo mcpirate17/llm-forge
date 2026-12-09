@@ -11,15 +11,12 @@ use std::{
 };
 const PATHS: &[&str] = &[
     "native/forge/Cargo.toml",
-    "native/forge/Cargo.lock",
     "native/forge/src",
     "native/forge/build.rs",
     "native/conductor-native/Cargo.toml",
-    "native/conductor-native/Cargo.lock",
     "native/conductor-native/src",
     "native/conductor-native/build.rs",
     "native/slop-core/Cargo.toml",
-    "native/slop-core/Cargo.lock",
     "native/slop-core/src",
     "native/slop-core/build.rs",
 ];
