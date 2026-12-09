@@ -80,7 +80,13 @@ fn crate_for(path: &str) -> Vec<&'static str> {
         vec!["conductor-native", "forge"]
     } else if matches!(
         path,
-        "Makefile" | "forge.toml" | "pyproject.toml" | "uv.lock" | "candidate_policy.toml"
+        "Cargo.toml"
+            | "Cargo.lock"
+            | "Makefile"
+            | "forge.toml"
+            | "pyproject.toml"
+            | "uv.lock"
+            | "candidate_policy.toml"
     ) || path.starts_with(".forge/")
     {
         vec!["forge", "conductor-native", "slop-core"]
@@ -97,7 +103,11 @@ fn target(crate_name: &str, test: Option<&str>) -> Target {
     };
     Target {
         crate_name: crate_name.into(),
-        manifest: format!("native/{crate_name}/Cargo.toml"),
+        manifest: if crate_name == "forge" {
+            "Cargo.toml".into()
+        } else {
+            format!("native/{crate_name}/Cargo.toml")
+        },
         features: if crate_name == "conductor-native" {
             let mut features = vec!["bundled-sqlite".into()];
             if test == Some("python_contracts_discovery") {

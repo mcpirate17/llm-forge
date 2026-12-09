@@ -137,9 +137,14 @@ pub fn plan(request: &Value) -> Result<Value, String> {
     });
     // Python wrappers and shared test helpers can launch Forge indirectly.
     let binary = runtime.join("contract-bin/forge");
+    let forge_manifest = if root.join("native/forge-cli/Cargo.toml").is_file() {
+        "native/forge-cli/Cargo.toml"
+    } else {
+        FORGE_MANIFEST
+    };
     build.push(build_step(
         &root,
-        FORGE_MANIFEST,
+        forge_manifest,
         &["--bin", "forge"],
         &target_dir.join("debug/forge"),
         &binary,

@@ -6,12 +6,6 @@ description = "Native hooks, resource-aware task execution, audit and cost tooli
 autobins = false
 build = false
 
-[workspace]
-members = ["../forge-cli"]
-default-members = [".", "../forge-cli"]
-exclude = ["../conductor-native", "../slop-core"]
-resolver = "2"
-
 [[bench]]
 name = "tool_schema"
 harness = false
@@ -86,49 +80,44 @@ path = "tests/support/outbound_mcp_server.rs"
 test = false
 
 [dependencies]
-axum = { version = "0.8", default-features = false, features = ["tokio", "http1", "json"] }
-tokio = { version = "1.53.3", features = ["rt", "macros", "net", "time", "sync", "signal", "fs", "io-util"] }
-clap = { version = "4", features = ["derive"] }
-serde = { version = "1", features = ["derive"] }
+axum.workspace = true
+tokio.workspace = true
+clap.workspace = true
+serde.workspace = true
 # Schema bounds must retain exact decimals independently of transitive features.
-serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order", "float_roundtrip", "raw_value"] }
-anyhow = "1"
-base64 = "0.22"
-cap-std = "4"
+serde_json = { workspace = true, features = ["arbitrary_precision", "preserve_order", "float_roundtrip", "raw_value"] }
+anyhow.workspace = true
+base64.workspace = true
+cap-std.workspace = true
 slop-core = { path = "../slop-core", default-features = false }
-git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2"] }
-regex = "1"
-walkdir = "2"
-ignore = "0.4.34"
-tempfile = "3"
-ureq = { version = "3", default-features = false, features = ["rustls"] }
-sha2 = "0.10"
+git2.workspace = true
+regex.workspace = true
+walkdir.workspace = true
+ignore.workspace = true
+tempfile.workspace = true
+ureq.workspace = true
+sha2.workspace = true
 # Checksum rewritten Git index bytes when discarding the reconstructible TREE cache.
-sha1 = "0.10"
-libc = "0.2"
+sha1.workspace = true
+libc.workspace = true
 landlock = "0.4.7"
-toml = "0.8"
+toml.workspace = true
 yaml-rust2 = { version = "=0.13.0", default-features = false }
 # Candidate policy order affects check execution and receipt bindings.
 toml_edit = { version = "0.22", default-features = false, features = ["parse"] }
 # Native, offline tokenization only; no HTTP client, Python binding or trainer UI.
 tokenizers = { version = "=0.23.2", default-features = false, features = ["fancy-regex"] }
 # Bundled SQLite provides FTS5 for notes search. The code index caches prepared statements.
-rusqlite = { version = "0.41", default-features = false, features = ["bundled", "cache", "fallible_uint", "hooks", "limits"] }
+rusqlite = { workspace = true, features = ["bundled", "cache", "fallible_uint", "hooks", "limits"] }
 # Share the native plan, receipt and shell-argument algorithms without building
 # Python bindings or requiring interpreter discovery during a Forge build.
 conductor-native = { path = "../conductor-native", default-features = false, features = ["source-analysis", "vector-search", "bundled-sqlite"] }
 flate2 = { version = "1.1.10", default-features = false, features = ["rust_backend"] }
 tar = { version = "0.4.46", default-features = false }
 
-[profile.release]
-opt-level = 3
-lto = "thin"
-codegen-units = 1
-
 [dev-dependencies]
-quick-xml = "0.41"
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+quick-xml.workspace = true
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
 
 [[bench]]
 name = "graph_test_select"

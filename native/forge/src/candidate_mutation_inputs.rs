@@ -73,9 +73,10 @@ impl<'a> Capture<'a> {
             .any(|path| !self.inputs.entries().contains_key(*path))
             || SOURCE_TREES.iter().any(|name| {
                 let base = format!("native/{name}/");
-                ["Cargo.toml", "Cargo.lock"]
-                    .iter()
-                    .any(|file| !self.inputs.entries().contains_key(&format!("{base}{file}")))
+                !self
+                    .inputs
+                    .entries()
+                    .contains_key(&format!("{base}Cargo.toml"))
                     || !paths
                         .iter()
                         .any(|path| path.starts_with(&format!("{base}src/")))

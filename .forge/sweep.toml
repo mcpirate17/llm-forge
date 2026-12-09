@@ -28,21 +28,6 @@ timeout_s = 900
 # cargo-audit is a native test-only tool (development host: 0.22.2). An absent
 # audit tool or failed advisory database update is an error, never a clean result.
 [[step]]
-name = "cargo-audit-forge"
-run = "cargo audit --file native/forge/Cargo.lock"
-timeout_s = 300
-
-[[step]]
-name = "cargo-audit-conductor"
-run = "cargo audit --file native/conductor-native/Cargo.lock"
-timeout_s = 300
-
-[[step]]
-name = "cargo-audit-slop"
-run = "cargo audit --file native/slop-core/Cargo.lock"
-timeout_s = 300
-
-[[step]]
-name = "cargo-audit-product-value"
-run = "cargo audit --file native/product-value/Cargo.lock"
+name = "cargo-audit"
+run = "cargo audit --file Cargo.lock"
 timeout_s = 300

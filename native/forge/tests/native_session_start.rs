@@ -189,6 +189,12 @@ fn malformed_duplicate_and_oversized_hook_inputs_cause_no_startup_writes() {
 }
 
 fn native_tree(host: &support::Host) {
+    fs::write(
+        host.0.join("Cargo.toml"),
+        "[workspace]\nmembers=['native/forge','native/forge-cli','native/conductor-native','native/slop-core']\n",
+    )
+    .unwrap();
+    fs::write(host.0.join("Cargo.lock"), "version = 4\n").unwrap();
     for crate_name in ["forge", "conductor-native", "slop-core"] {
         let base = host.0.join("native").join(crate_name);
         fs::create_dir_all(base.join("src")).unwrap();
@@ -197,7 +203,6 @@ fn native_tree(host: &support::Host) {
             format!("[package]\nname='{crate_name}'\n"),
         )
         .unwrap();
-        fs::write(base.join("Cargo.lock"), "version = 4\n").unwrap();
         fs::write(base.join("src/lib.rs"), "pub fn fixture() {}\n").unwrap();
     }
     for path in [
@@ -250,7 +255,7 @@ fn source_fingerprint_detects_same_length_edits_paths_and_missing_inputs() {
     .unwrap();
     assert_ne!(second, hash());
     assert!(context(hook(&host, &json!({}).to_string())).contains("Native Forge binary differs"));
-    fs::remove_file(host.0.join("native/forge/Cargo.lock")).unwrap();
+    fs::remove_file(host.0.join("Cargo.lock")).unwrap();
     assert!(source_fingerprint::files(&host.0).is_err());
 }
 
@@ -272,7 +277,8 @@ fn source_identity_binds_cli_manifest_stamp_main_and_shared_workspace_lock() {
             "modified",
         ),
         ("native/forge/src/main.rs", "main", "noop"),
-        ("native/forge/Cargo.lock", "version = 4", "version = 3"),
+        ("Cargo.toml", "native/forge", "native/forgx"),
+        ("Cargo.lock", "version = 4", "version = 3"),
         ("src/conductor/memory_sources.toml", "fixture", "changed"),
         ("src/conductor/embedding_routes.toml", "fixture", "changed"),
     ] {
@@ -303,6 +309,8 @@ fn cli_inputs_and_embedded_assets_are_required_with_shared_lock_and_source() {
     let host = host();
     native_tree(&host);
     for path in [
+        "Cargo.toml",
+        "Cargo.lock",
         "native/forge-cli/Cargo.toml",
         "native/forge-cli/build.rs",
         "native/forge-cli/source_identity.rs",

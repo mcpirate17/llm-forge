@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 
 /// Input roots shared by live and immutable-tree inventory implementations.
 pub const SOURCE_TREES: [&str; 3] = ["forge", "conductor-native", "slop-core"];
-pub const EXTRA_FILES: [&str; 7] = [
+pub const EXTRA_FILES: [&str; 9] = [
+    "Cargo.toml",
+    "Cargo.lock",
     "native/forge-cli/Cargo.toml",
     "native/forge-cli/build.rs",
     "native/forge-cli/source_identity.rs",
@@ -25,8 +27,7 @@ pub fn includes(path: &str) -> bool {
         || SOURCE_TREES.iter().any(|name| {
             let base = format!("native/{name}/");
             path.strip_prefix(&base).is_some_and(|suffix| {
-                matches!(suffix, "Cargo.toml" | "Cargo.lock" | "build.rs")
-                    || suffix.starts_with("src/")
+                matches!(suffix, "Cargo.toml" | "build.rs") || suffix.starts_with("src/")
             })
         })
 }
@@ -80,7 +81,7 @@ pub fn files(root: &Path) -> io::Result<Vec<PathBuf>> {
     let mut visited = 0;
     for name in SOURCE_TREES {
         let base = PathBuf::from("native").join(name);
-        for suffix in ["Cargo.toml", "Cargo.lock", "src"] {
+        for suffix in ["Cargo.toml", "src"] {
             collect(root, &base.join(suffix), &mut files, &mut visited, 0)?;
         }
         let build = base.join("build.rs");

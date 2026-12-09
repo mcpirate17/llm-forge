@@ -565,7 +565,9 @@ fn records_pass(policy: &Policy, source: &Source, all: bool, records: &[StepReco
 fn effective_all(requested: bool, changed: &[String]) -> bool {
     requested
         || changed.iter().any(|path| {
-            path == "Makefile"
+            path == "Cargo.toml"
+                || path == "Cargo.lock"
+                || path == "Makefile"
                 || path == "forge.toml"
                 || path == "conductor.mk"
                 || path == "AGENTS.md"

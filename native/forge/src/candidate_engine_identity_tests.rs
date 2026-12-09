@@ -45,10 +45,8 @@ impl Fixture {
             }
             for name in source_fingerprint::SOURCE_TREES {
                 let base = format!("native/{name}");
-                for suffix in ["Cargo.toml", "Cargo.lock"] {
-                    let path = format!("{base}/{suffix}");
-                    fixture.write(&path, format!("content {path}\n").as_bytes());
-                }
+                let path = format!("{base}/Cargo.toml");
+                fixture.write(&path, format!("content {path}\n").as_bytes());
                 fixture.write(
                     &format!("{base}/src/lib.rs"),
                     format!("// {base}\n").as_bytes(),

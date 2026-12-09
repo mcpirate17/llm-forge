@@ -60,7 +60,7 @@ fn native_inventory_matches_shared_fingerprint_and_detects_new_files() {
         fs::write(file, b"source").unwrap();
     };
     for name in SOURCE_TREES {
-        for suffix in ["Cargo.toml", "Cargo.lock", "src/lib.rs"] {
+        for suffix in ["Cargo.toml", "src/lib.rs"] {
             write(&format!("native/{name}/{suffix}"));
         }
     }

@@ -13,7 +13,7 @@ const SECRET: &str = "public-test-bearer-canary";
 // Exactly one connection, bounded accept/IO deadlines, no detached fixture thread.
 fn server() -> (String, JoinHandle<Vec<u8>>) {
     let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])
     .unwrap()

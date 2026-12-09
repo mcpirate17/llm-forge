@@ -612,7 +612,7 @@ fn held_candidate_native_inventory_matches_and_detects_snapshot_drift() {
     use conductor_native::source_fingerprint::{self, EXTRA_FILES, SOURCE_TREES};
     let fixture = Fixture::new();
     for name in SOURCE_TREES {
-        for suffix in ["Cargo.toml", "Cargo.lock", "src/lib.rs"] {
+        for suffix in ["Cargo.toml", "src/lib.rs"] {
             fixture.write(&format!("native/{name}/{suffix}"), "original");
         }
     }

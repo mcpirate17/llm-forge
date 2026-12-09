@@ -21,8 +21,9 @@ locked = true
 # edits and the shared conductor core must invalidate this binary wheel too.
 cache-keys = [
   { file = "pyproject.toml" },
+  { file = "../../Cargo.toml" },
+  { file = "../../Cargo.lock" },
   { file = "Cargo.toml" },
-  { file = "Cargo.lock" },
   { file = "../forge-cli/Cargo.toml" },
   { file = "../forge-cli/build.rs" },
   { file = "../forge-cli/source_identity.rs" },
@@ -30,10 +31,8 @@ cache-keys = [
   { file = "../../ledger/routing_policy.toml" },
   { file = "tests/fixtures/ledger/calibration.json" },
   { file = "../conductor-native/Cargo.toml" },
-  { file = "../conductor-native/Cargo.lock" },
   { file = "../conductor-native/src/**/*" },
   { file = "../slop-core/Cargo.toml" },
-  { file = "../slop-core/Cargo.lock" },
   { file = "../slop-core/src/**/*" },
   { git = { commit = true } },
 ]
