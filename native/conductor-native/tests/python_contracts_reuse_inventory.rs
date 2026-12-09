@@ -274,3 +274,115 @@ fn native_reuse_filters_common_symbol_names() {
         assert!(candidates.eq(PyList::empty(py)).unwrap());
     });
 }
+
+fn native_graph_fixture(database: &Path) {
+    std::fs::create_dir_all(database.parent().unwrap()).unwrap();
+    let connection = Connection::open(database).unwrap();
+    connection
+        .execute_batch(
+            "CREATE TABLE files (file_path TEXT PRIMARY KEY, file_hash TEXT NOT NULL, \
+             language TEXT NOT NULL, facts_json TEXT NOT NULL, unresolved INTEGER NOT NULL, \
+             dynamic INTEGER NOT NULL DEFAULT 0); \
+             CREATE TABLE nodes (qualified_name TEXT PRIMARY KEY, name TEXT NOT NULL, \
+             kind TEXT NOT NULL, file_path TEXT NOT NULL, line_start INTEGER NOT NULL, \
+             line_end INTEGER NOT NULL, signature TEXT, file_hash TEXT NOT NULL, \
+             is_test INTEGER NOT NULL); \
+             CREATE TABLE edges (source_qualified TEXT NOT NULL, target_qualified TEXT NOT NULL, \
+             kind TEXT NOT NULL, line INTEGER NOT NULL); \
+             CREATE TABLE index_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO files VALUES ('src/lib.rs', 'h1', 'rust', '{}', 0, 0), \
+             ('src/util.rs', 'h2', 'rust', '{}', 0, 0)",
+            [],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO nodes VALUES \
+             ('src/lib.rs::<module>', 'src/lib.rs', 'File', 'src/lib.rs', 1, 1, NULL, 'h1', 0), \
+             ('src/util.rs::<module>', 'src/util.rs', 'File', 'src/util.rs', 1, 1, NULL, 'h2', 0), \
+             ('src/util.rs::parse', 'parse', 'Function', 'src/util.rs', 4, 12, '(input: &str) -> usize', 'h2', 0), \
+             ('src/util.rs::test_parse', 'test_parse', 'Test', 'src/util.rs', 20, 25, '()', 'h2', 1)",
+            [],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO edges VALUES \
+             ('src/lib.rs::main', 'src/util.rs::parse', 'CALLS', 9), \
+             ('src/lib.rs::<module>', 'src/util.rs::<module>', 'IMPORTS', 1)",
+            [],
+        )
+        .unwrap();
+    connection
+        .execute(
+            "INSERT INTO index_meta VALUES ('schema_version', '3'), ('git_head_sha', 'deadbeef')",
+            [],
+        )
+        .unwrap();
+}
+
+#[test]
+fn graph_index_bridges_native_schema_3_forge_db() {
+    let case = Case::new();
+    let native_db = case.root().join(".forge/graph.db");
+    native_graph_fixture(&native_db);
+    Python::attach(|py| {
+        let index = module(py, "conductor.reuse.graph_index")
+            .getattr("GraphIndex")
+            .unwrap()
+            .call1((path(py, case.root()),))
+            .unwrap();
+        let status = index.call_method0("status").unwrap();
+        assert!(status
+            .getattr("available")
+            .unwrap()
+            .extract::<bool>()
+            .unwrap());
+        assert_eq!(
+            status
+                .getattr("schema_version")
+                .unwrap()
+                .extract::<i64>()
+                .unwrap(),
+            3
+        );
+        let rows = index.call_method0("native_reuse_rows").unwrap();
+        let expected = py_json(
+            py,
+            json!([{
+                "name": "parse",
+                "file": "src/util.rs",
+                "line_start": 4,
+                "language": "rust",
+                "params": "(input: &str) -> usize",
+                "caller_count": 1
+            }]),
+        );
+        assert!(rows.eq(expected).unwrap());
+        let symbols = index.call_method0("symbols").unwrap();
+        assert_eq!(symbols.len().unwrap(), 2);
+        let import_count: i64 = index
+            .call_method1("edge_count", ("IMPORTS_FROM",))
+            .unwrap()
+            .extract()
+            .unwrap();
+        assert_eq!(import_count, 1);
+        let imports = index.call_method0("import_edges").unwrap();
+        assert_eq!(imports.len().unwrap(), 1);
+        let first_import = imports.get_item(0).unwrap();
+        let import_path: String = first_import.get_item(2).unwrap().extract().unwrap();
+        assert_eq!(
+            import_path,
+            case.root()
+                .canonicalize()
+                .unwrap()
+                .join("src/lib.rs")
+                .to_str()
+                .unwrap()
+        );
+    });
+}
