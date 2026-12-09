@@ -30,26 +30,26 @@ timeout_s = 30
 
 [[check]]
 name = "installed-runtime"
-paths = ['^native/', '^Makefile$', '^\.forge/']
+paths = ['^Cargo\.(toml|lock)$', '^native/', '^Makefile$', '^\.forge/']
 run = 'cargo +1.98.0 test --release --offline --locked --jobs "$CARGO_BUILD_JOBS" --manifest-path native/forge/Cargo.toml --test install_packaging -- --include-ignored'
 timeout_s = 900
 
 [[check]]
 name = "rust-forge-format"
-paths = ['^native/forge/', '^native/forge-cli/', '^\.forge/']
-run = 'cargo +1.98.0 fmt --manifest-path native/forge/Cargo.toml --all --check'
+paths = ['^Cargo\.toml$', '^native/forge/', '^native/forge-cli/', '^\.forge/']
+run = 'if [ -f Cargo.toml ]; then cargo +1.98.0 fmt --manifest-path Cargo.toml -p forge -p forge-cli --check; else cargo +1.98.0 fmt --manifest-path native/forge/Cargo.toml --all --check; fi'
 timeout_s = 60
 
 [[check]]
 name = "rust-forge-clippy"
-paths = ['^native/', '^\.forge/', '^Makefile$']
-run = 'cargo +1.98.0 clippy --offline --locked --jobs "$CARGO_BUILD_JOBS" --manifest-path native/forge/Cargo.toml --all-targets -- -D warnings'
+paths = ['^Cargo\.(toml|lock)$', '^native/', '^\.forge/', '^Makefile$']
+run = 'manifest=native/forge/Cargo.toml; [ -f Cargo.toml ] && manifest=Cargo.toml; cargo +1.98.0 clippy --offline --locked --jobs "$CARGO_BUILD_JOBS" --manifest-path "$manifest" --all-targets -- -D warnings'
 timeout_s = 1800
 
 [[check]]
 name = "rust-forge-tests"
-paths = ['^native/', '^\.forge/', '^Makefile$', '^ledger/']
-run = 'cargo +1.98.0 test --release --offline --locked --jobs "$CARGO_BUILD_JOBS" --manifest-path native/forge/Cargo.toml'
+paths = ['^Cargo\.(toml|lock)$', '^native/', '^\.forge/', '^Makefile$', '^ledger/']
+run = 'manifest=native/forge/Cargo.toml; [ -f Cargo.toml ] && manifest=Cargo.toml; cargo +1.98.0 test --release --offline --locked --jobs "$CARGO_BUILD_JOBS" --manifest-path "$manifest"'
 timeout_s = 2400
 
 [[check]]
@@ -60,19 +60,19 @@ timeout_s = 60
 
 [[check]]
 name = "rust-conductor-clippy"
-paths = ['^native/conductor-native/', '^\.forge/']
+paths = ['^Cargo\.(toml|lock)$', '^native/conductor-native/', '^\.forge/']
 run = 'cargo +1.98.0 clippy --offline --locked --jobs "$CARGO_BUILD_JOBS" --manifest-path native/conductor-native/Cargo.toml --all-targets --features bundled-sqlite,contract-registry -- -D warnings'
 timeout_s = 1800
 
 [[check]]
 name = "rust-conductor-tests"
-paths = ['^native/conductor-native/', '^\.forge/']
+paths = ['^Cargo\.(toml|lock)$', '^native/conductor-native/', '^\.forge/']
 run = 'cargo +1.98.0 test --release --offline --locked --jobs "$CARGO_BUILD_JOBS" --manifest-path native/conductor-native/Cargo.toml --features bundled-sqlite'
 timeout_s = 2400
 
 [[check]]
 name = "native-contract-registry"
-paths = ['^native/conductor-native/', '^Makefile$', '^\.forge/']
+paths = ['^Cargo\.(toml|lock)$', '^native/conductor-native/', '^Makefile$', '^\.forge/']
 run = 'make test-contract-registry'
 timeout_s = 2400
 
@@ -84,13 +84,13 @@ timeout_s = 60
 
 [[check]]
 name = "rust-slop-clippy"
-paths = ['^native/slop-core/', '^\.forge/']
+paths = ['^Cargo\.(toml|lock)$', '^native/slop-core/', '^\.forge/']
 run = 'cargo +1.98.0 clippy --offline --locked --jobs "$CARGO_BUILD_JOBS" --manifest-path native/slop-core/Cargo.toml --all-targets -- -D warnings'
 timeout_s = 1800
 
 [[check]]
 name = "rust-slop-tests"
-paths = ['^native/slop-core/', '^\.forge/']
+paths = ['^Cargo\.(toml|lock)$', '^native/slop-core/', '^\.forge/']
 run = 'cargo +1.98.0 test --release --offline --locked --jobs "$CARGO_BUILD_JOBS" --manifest-path native/slop-core/Cargo.toml'
 timeout_s = 1800
 
@@ -102,18 +102,18 @@ timeout_s = 60
 
 [[check]]
 name = "rust-product-value-clippy"
-paths = ['^native/product-value/', '^native/conductor-native/', '^\.forge/']
+paths = ['^Cargo\.(toml|lock)$', '^native/product-value/', '^native/conductor-native/', '^\.forge/']
 run = 'cargo +1.98.0 clippy --offline --locked --jobs "$CARGO_BUILD_JOBS" --manifest-path native/product-value/Cargo.toml --all-targets -- -D warnings'
 timeout_s = 1800
 
 [[check]]
 name = "rust-product-value-tests"
-paths = ['^native/product-value/', '^native/conductor-native/', '^\.forge/']
+paths = ['^Cargo\.(toml|lock)$', '^native/product-value/', '^native/conductor-native/', '^\.forge/']
 run = 'cargo +1.98.0 test --release --offline --locked --jobs "$CARGO_BUILD_JOBS" --manifest-path native/product-value/Cargo.toml --all-targets'
 timeout_s = 1800
 
 [[check]]
 name = "rust-dependency-audit"
-paths = ['^native/.*Cargo\.(lock|toml)$', '^\.forge/']
-run = 'for manifest in forge conductor-native slop-core product-value; do cargo audit --file "native/$manifest/Cargo.lock" || exit "$?"; done'
+paths = ['^Cargo\.(lock|toml)$', '^native/.*Cargo\.(lock|toml)$', '^\.forge/']
+run = 'if [ -f Cargo.lock ]; then cargo audit --file Cargo.lock; else for manifest in forge conductor-native slop-core product-value; do cargo audit --file "native/$manifest/Cargo.lock" || exit "$?"; done; fi'
 timeout_s = 600
