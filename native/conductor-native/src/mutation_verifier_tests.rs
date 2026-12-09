@@ -228,7 +228,7 @@ fn held_ratchet_and_explicit_partial_status_never_become_pass_evidence() {
 
 #[test]
 fn current_automatic_corpus_supersession_remains_an_explicit_refusal() {
-    let text=include_str!("../../../campaigns/receipts/fix-mutation-attribution-rootdir_mutation_attribution_fest_20260921_rootdirfix.json");
+    let text = include_str!("../tests/fixtures/mutation_verifier/receipt_rootdirfix.json");
     let actual: Value = serde_json::from_str(text).unwrap();
     let error = crate::receipt_slim::expand_receipt(&actual).unwrap_err();
     assert!(error.contains("superseded"), "{error}");

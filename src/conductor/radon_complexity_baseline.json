@@ -8,200 +8,11 @@
   ],
   "findings": [
     {
-      "complexity": 36,
-      "key": "src/conductor/workspace_runtime_matrix.py::load_graph_evidence",
-      "line": 1037,
-      "name": "load_graph_evidence",
-      "path": "src/conductor/workspace_runtime_matrix.py",
-      "rank": "E",
-      "type": "F"
-    },
-    {
-      "complexity": 36,
-      "key": "src/tooling/hooks/dispatch/merge.py::_merge_reference",
-      "line": 56,
-      "name": "_merge_reference",
-      "path": "src/tooling/hooks/dispatch/merge.py",
-      "rank": "E",
-      "type": "F"
-    },
-    {
-      "complexity": 34,
-      "key": "src/tooling/hooks/claude/_bash_guard.py::check_command",
-      "line": 77,
-      "name": "check_command",
-      "path": "src/tooling/hooks/claude/_bash_guard.py",
-      "rank": "E",
-      "type": "F"
-    },
-    {
-      "complexity": 30,
-      "key": "src/tooling/hooks/agent/bash_write_targets.py::_command_targets",
-      "line": 461,
-      "name": "_command_targets",
-      "path": "src/tooling/hooks/agent/bash_write_targets.py",
-      "rank": "D",
-      "type": "F"
-    },
-    {
-      "complexity": 29,
-      "key": "src/conductor/local_clerk.py::validate_document",
-      "line": 417,
-      "name": "validate_document",
-      "path": "src/conductor/local_clerk.py",
-      "rank": "D",
-      "type": "F"
-    },
-    {
-      "complexity": 28,
-      "key": "src/conductor/candidate_review/policy.py::_parse_mutation_waiver",
-      "line": 601,
-      "name": "_parse_mutation_waiver",
-      "path": "src/conductor/candidate_review/policy.py",
-      "rank": "D",
-      "type": "F"
-    },
-    {
-      "complexity": 26,
-      "key": "src/conductor/reuse/test_detector_scan_native.py::_fallback_candidate",
-      "line": 21,
-      "name": "_fallback_candidate",
-      "path": "src/conductor/reuse/test_detector_scan_native.py",
-      "rank": "D",
-      "type": "F"
-    },
-    {
-      "complexity": 25,
-      "key": "src/conductor/reuse/test_file_family_profiles_native.py::reference_profile",
-      "line": 119,
-      "name": "reference_profile",
-      "path": "src/conductor/reuse/test_file_family_profiles_native.py",
-      "rank": "D",
-      "type": "F"
-    },
-    {
-      "complexity": 24,
-      "key": "src/conductor/candidate_review/checks.py::check_ownership",
-      "line": 740,
-      "name": "check_ownership",
-      "path": "src/conductor/candidate_review/checks.py",
-      "rank": "D",
-      "type": "F"
-    },
-    {
-      "complexity": 24,
-      "key": "src/conductor/memory_index.py::build_index_result",
-      "line": 343,
-      "name": "build_index_result",
-      "path": "src/conductor/memory_index.py",
-      "rank": "D",
-      "type": "F"
-    },
-    {
       "complexity": 24,
       "key": "src/conductor/mutation_value.py::parse_pytest_junit",
       "line": 175,
       "name": "parse_pytest_junit",
       "path": "src/conductor/mutation_value.py",
-      "rank": "D",
-      "type": "F"
-    },
-    {
-      "complexity": 23,
-      "key": "src/conductor/a2a_session_start.py::validate_compact_envelope",
-      "line": 359,
-      "name": "validate_compact_envelope",
-      "path": "src/conductor/a2a_session_start.py",
-      "rank": "D",
-      "type": "F"
-    },
-    {
-      "complexity": 23,
-      "key": "src/conductor/candidate_review/policy.py::_parse_waiver_sources",
-      "line": 690,
-      "name": "_parse_waiver_sources",
-      "path": "src/conductor/candidate_review/policy.py",
-      "rank": "D",
-      "type": "F"
-    },
-    {
-      "complexity": 23,
-      "key": "src/conductor/kb_retrieve.py::embed_batch",
-      "line": 100,
-      "name": "embed_batch",
-      "path": "src/conductor/kb_retrieve.py",
-      "rank": "D",
-      "type": "F"
-    },
-    {
-      "complexity": 23,
-      "key": "src/conductor/reuse/test_detector_scan_native.py::legacy_reference_scan",
-      "line": 141,
-      "name": "legacy_reference_scan",
-      "path": "src/conductor/reuse/test_detector_scan_native.py",
-      "rank": "D",
-      "type": "F"
-    },
-    {
-      "complexity": 23,
-      "key": "src/conductor/workspace_runtime_matrix.py::_adjudicate_clerk_attempt",
-      "line": 912,
-      "name": "_adjudicate_clerk_attempt",
-      "path": "src/conductor/workspace_runtime_matrix.py",
-      "rank": "D",
-      "type": "F"
-    },
-    {
-      "complexity": 22,
-      "key": "src/conductor/candidate_review/checks.py::check_duplicate_function_bodies",
-      "line": 1075,
-      "name": "check_duplicate_function_bodies",
-      "path": "src/conductor/candidate_review/checks.py",
-      "rank": "D",
-      "type": "F"
-    },
-    {
-      "complexity": 22,
-      "key": "src/conductor/candidate_review/verification.py::_load_grandfathered_nodeids",
-      "line": 276,
-      "name": "_load_grandfathered_nodeids",
-      "path": "src/conductor/candidate_review/verification.py",
-      "rank": "D",
-      "type": "F"
-    },
-    {
-      "complexity": 22,
-      "key": "src/conductor/candidate_review/verification.py::select_tests",
-      "line": 483,
-      "name": "select_tests",
-      "path": "src/conductor/candidate_review/verification.py",
-      "rank": "D",
-      "type": "F"
-    },
-    {
-      "complexity": 22,
-      "key": "src/conductor/candidate_review/verification.py::run_targeted_tests",
-      "line": 1087,
-      "name": "run_targeted_tests",
-      "path": "src/conductor/candidate_review/verification.py",
-      "rank": "D",
-      "type": "F"
-    },
-    {
-      "complexity": 22,
-      "key": "src/conductor/embedding_contract.py::load_quality_receipt",
-      "line": 308,
-      "name": "load_quality_receipt",
-      "path": "src/conductor/embedding_contract.py",
-      "rank": "D",
-      "type": "F"
-    },
-    {
-      "complexity": 22,
-      "key": "src/conductor/gate.py::preflight_tools",
-      "line": 170,
-      "name": "preflight_tools",
-      "path": "src/conductor/gate.py",
       "rank": "D",
       "type": "F"
     },
@@ -225,15 +36,6 @@
     },
     {
       "complexity": 21,
-      "key": "src/conductor/embedding_contract.py::RouteSpec",
-      "line": 47,
-      "name": "RouteSpec",
-      "path": "src/conductor/embedding_contract.py",
-      "rank": "D",
-      "type": "C"
-    },
-    {
-      "complexity": 21,
       "key": "src/conductor/equivalence_probe.py::_difference",
       "line": 192,
       "name": "_difference",
@@ -247,15 +49,6 @@
       "line": 99,
       "name": "_load_test_scopes",
       "path": "src/conductor/mutation_scope.py",
-      "rank": "D",
-      "type": "F"
-    },
-    {
-      "complexity": 21,
-      "key": "src/tooling/hooks/claude/_bash_impact.py::_classify",
-      "line": 137,
-      "name": "_classify",
-      "path": "src/tooling/hooks/claude/_bash_impact.py",
       "rank": "D",
       "type": "F"
     }
