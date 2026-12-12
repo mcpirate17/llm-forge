@@ -77,7 +77,7 @@ fn repo(case: &Case) -> (PathBuf, String) {
     (repo, base.trim().to_owned())
 }
 
-fn guard(repo: &Path, base: &str, files: &[&str]) -> Output {
+fn guard(repo: &Path, snapshot: &Path, base: &str, files: &[&str]) -> Output {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src");
     let python = std::env::var_os("PYO3_PYTHON").unwrap_or_else(|| "python3".into());
     let mut import_paths = vec![source];
@@ -93,7 +93,7 @@ fn guard(repo: &Path, base: &str, files: &[&str]) -> Output {
         .arg(base)
         .args(files)
         .env("PYTHONPATH", std::env::join_paths(import_paths).unwrap())
-        .current_dir(repo)
+        .current_dir(snapshot)
         .output()
         .unwrap()
 }
@@ -231,7 +231,7 @@ fn changed_campaign_cli_distinguishes_existing_generated_and_new_handwritten() {
     let generated = "conductor/mutation_campaigns/gen.json";
     fs::write(repo.join(old), r#"{"campaign_id":"x","mutation_engine":"reviewed_unified_diff","source_sha256":{"a.py":"beef"}}"#).unwrap();
     for paths in [vec![old], vec![generated], vec![]] {
-        let output = guard(&repo, &base, &paths);
+        let output = guard(&repo, &repo, &base, &paths);
         assert_eq!(
             output.status.code(),
             Some(0),
@@ -239,10 +239,10 @@ fn changed_campaign_cli_distinguishes_existing_generated_and_new_handwritten() {
             String::from_utf8_lossy(&output.stderr)
         );
     }
-    let output = guard(&repo, &base, &[new]);
+    let output = guard(&repo, &repo, &base, &[new]);
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("new.json"));
-    let output = guard(&repo, &base, &[generated, old, new]);
+    let output = guard(&repo, &repo, &base, &[generated, old, new]);
     assert_eq!(output.status.code(), Some(1));
     let err = String::from_utf8_lossy(&output.stderr);
     assert!(err.contains("new.json"));
@@ -252,9 +252,57 @@ fn changed_campaign_cli_distinguishes_existing_generated_and_new_handwritten() {
     );
     let output = guard(
         &repo,
+        &repo,
         &base,
         &["conductor/mutation_campaigns/gone.json", new],
     );
     assert_eq!(output.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&output.stderr).contains("new.json"));
+}
+
+#[cfg(unix)]
+#[test]
+fn cli_reads_only_manifest_candidates_in_the_configured_directory() {
+    let case = Case::new();
+    let (repo, base) = repo(&case);
+    let snapshot = case.mkdir("candidate");
+    fs::write(
+        snapshot.join("pyproject.toml"),
+        "[tool.conductor]\nmutation_registry = \"tasks/mutation_campaigns/registry.json\"\n",
+    )
+    .unwrap();
+    let campaigns = snapshot.join("tasks/mutation_campaigns");
+    fs::create_dir_all(campaigns.join("receipts")).unwrap();
+    std::os::unix::fs::symlink("tasks", snapshot.join("control-link")).unwrap();
+    fs::write(snapshot.join("binary-fit"), [0xff]).unwrap();
+    fs::write(campaigns.join("receipts/result.json"), [0xff]).unwrap();
+    fs::write(campaigns.join("fit.bin"), [0xff]).unwrap();
+    fs::write(campaigns.join("generated.json"), campaign(Some("fest"))).unwrap();
+    let unrelated = [
+        "control-link",
+        "binary-fit",
+        "tasks/mutation_campaigns/receipts/result.json",
+        "tasks/mutation_campaigns/fit.bin",
+        "tasks/mutation_campaigns/deleted.json",
+        "tasks/mutation_campaigns/generated.json",
+    ];
+    let allowed = guard(&repo, &snapshot, &base, &unrelated);
+    assert!(
+        allowed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&allowed.stderr)
+    );
+
+    let manual = "tasks/mutation_campaigns/manual.json";
+    fs::write(snapshot.join(manual), campaign(Some("reviewed_patch"))).unwrap();
+    let rejected = guard(&repo, &snapshot, &base, &["control-link", manual]);
+    assert_eq!(rejected.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&rejected.stderr)
+        .contains(&format!("new hand-authored mutation campaign: {manual}")));
+
+    let invalid = "tasks/mutation_campaigns/unreadable.json";
+    fs::write(snapshot.join(invalid), [0xff]).unwrap();
+    let unreadable = guard(&repo, &snapshot, &base, &[invalid]);
+    assert!(!unreadable.status.success());
+    assert!(String::from_utf8_lossy(&unreadable.stderr).contains("UnicodeDecodeError"));
 }

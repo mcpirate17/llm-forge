@@ -26,7 +26,8 @@ import subprocess
 import sys
 from pathlib import PurePosixPath
 
-from conductor.project_paths import DEFAULT_MUTATION_REGISTRY
+from conductor.project_paths import DEFAULT_MUTATION_REGISTRY, campaigns_relative
+
 CAMPAIGN_ROOT = DEFAULT_MUTATION_REGISTRY.parent
 
 USAGE = "usage: check_generated_mutants --repo REPO --base COMMIT [PATH ...]"
@@ -44,7 +45,9 @@ def generated_engines() -> frozenset[str]:
     return GENERATED_ENGINES
 
 
-def declared_engine(path: str, text: str) -> str | None:
+def declared_engine(
+    path: str, text: str | None = None, *, campaign_root: PurePosixPath = CAMPAIGN_ROOT
+) -> str | None:
     """The hand-authored engine `path` declares, or None if it declares none.
 
     Anything that is not a campaign manifest sitting directly in the campaign
@@ -54,8 +57,15 @@ def declared_engine(path: str, text: str) -> str | None:
     """
 
     candidate = PurePosixPath(path)
-    if candidate.parent != CAMPAIGN_ROOT or candidate.suffix != ".json":
+    if candidate.parent != campaign_root or candidate.suffix != ".json":
         return None
+    if text is None:
+        try:
+            with open(path, encoding="utf-8") as handle:
+                text = handle.read()
+        except FileNotFoundError:
+            # A diff also names deleted manifests. Removing one is allowed.
+            return None
     try:
         payload = json.loads(text)
     except json.JSONDecodeError:
@@ -112,21 +122,11 @@ def parse_argv(argv: list[str]) -> tuple[str, str, list[str]]:
 
 def main() -> int:
     repo, base, paths = parse_argv(sys.argv[1:])
+    # The runner executes in the candidate snapshot. --repo holds its Git history.
+    campaign_root = campaigns_relative(".")
     engines: list[tuple[str, str]] = []
     for path in paths:
-        try:
-            with open(path, encoding="utf-8") as handle:
-                text = handle.read()
-        except FileNotFoundError:
-            # guardrail: allow-fallback -- a review hands this check the paths its
-            # DIFF names, and a diff that deletes a campaign names a path the tree
-            # no longer holds. Deleting a hand-written campaign is the cure this
-            # rule wants, so the absent file is passed over rather than failing the
-            # check that asked for the deletion. Narrowed to FileNotFoundError on
-            # purpose: a permission fault or a bad encoding is a real failure and
-            # still propagates.
-            continue
-        engine = declared_engine(path, text)
+        engine = declared_engine(path, campaign_root=campaign_root)
         if engine is not None:
             engines.append((path, engine))
     if not engines:
