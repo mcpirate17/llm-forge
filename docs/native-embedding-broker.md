@@ -69,7 +69,4 @@ Native routing, quality, backend dispatch, transport, lifecycle, and HTTP servic
 are under `native/forge/src/embedding_broker/`. Native unit tests and private
 TLS fixtures exercise those components. The retired PyO3 compatibility targets
 and their exclusive Python helpers were removed; this guide does not assert
-case-for-case parity or report validation results. See
-[`native-cpu-embed-contract-migration.md`](native-cpu-embed-contract-migration.md)
-and [`native-embedding-tests-migration.md`](native-embedding-tests-migration.md)
-for the current coverage boundary.
+case-for-case parity or report validation results.

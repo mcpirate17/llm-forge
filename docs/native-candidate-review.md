@@ -783,7 +783,7 @@ leaf probe tests.
 The Python candidate-review package remains shipped for other live compatibility APIs.
 `make gate` now calls `forge candidate gate`, which observes its candidate audits
 and runs a fresh complete native CI review under explicit operator grants. See
-`docs/native-gate-retirement.md` for the native gate contract and remaining
+[the native gate page](native-gate.md) for the native gate contract and remaining
 compatibility boundaries.
 
 Executing native review holds the Git-common governance lock through selection,

@@ -18,7 +18,7 @@ The baseline is commit `edf2090da4eb0936ab7ad60a046c238202114d0c`.
 | Tests | 49,975 | 21,587 | 0 | **30.1655% Rust** |
 | All tracked source, including examples | 106,534 | 60,704 | 185 | 36.2579% native |
 
-Historical pinned measurements are preserved in [the migration history](native-migration-history.md).
+Earlier pinned measurements are in this page's git history.
 
 ## Counting rules
 
@@ -73,93 +73,9 @@ lines minus 13,132 = 53,835; Rust tests are 112,002 separate lines plus
 Primary `src/conductor` harness migration is complete: all executable Python
 test suites and their shared `conftest.py` are retired. Remaining Python test
 SLOC is explicit fixture and input programs; production still contains Python
-implementation. The six mapped suites cover 142 static cases: 140 Rust
-counterparts were added in this cohort, and two hook-corpus Rust cases were
-already present. The [candidate flow map](native-candidate-flow-contract-migration.md),
-[mutation map](native-candidate-mutation-contract-migration.md), and
-[runtime audit map](native-candidate-runtime-audit-contract-migration.md)
-record the case mappings.
-
-Scoped validation passed 67 flow cases plus 24 existing cases, 29 mutation
-cases, and 44 runtime-audit cases. The post-retirement run passed 191 tests
-across 21 targets; discovery passed 34 tests. Final-source integration and
-entrypoint Clippy checks passed. Entrypoint packaging tests passed 3 cases;
-one installed-runtime smoke test was deliberately ignored because it requires
-a clean synchronized environment and runs separately in the full gate.
-The benchmark target passed 4 tests. These are scoped checks; the required
-full local check and verification gate had not run when this archive evidence
-was assembled. Later source-bound receipts and `make test` timings belong to
-the landing PR; this bundle makes no speed comparison for the cohort.
-
-The [measurement evidence](native-metrics/15be2ad-evidence.tar.gz) contains
-classified manifests, source hashes, raw Tokei reports, AST ranges, all 88
-masked Rust source copies, the three case maps, reproduction scripts, and
-phase-labeled scoped validation logs. An independent second archive matched
-all 786 counted Git blobs and source hashes; the manifests, per-file Tokei
-reports, AST ranges, masked copies, and raw count arithmetic also matched.
-The source-content manifest SHA-256 is
-`2dbe9943651e68c7b72e40f8f01aa3ac235bc4567b6ed2ba4d33bd081f91cb17`;
-The evidence archive SHA-256 is
-`797fa4216c2da6a0ac2088ecd3d3cc45672cdddb32e7ac7e22da68a6777f1a54`.
-
-## Previous verified commit
-
-Commit `e246a964d481215beede5c9cf2cb9531804aa9e0`, measured from a
-plain `git archive` with the unchanged path classification, Tokei 15.0.0,
-and syn-based inline Rust test treatment. The archive stream SHA-256 is
-`5611106324c84fae281b3a76d9a1e65ad61f40f89da0f9215e4019d707c8deec`.
-
-| Scope | Python code lines | Rust code lines | Shell code lines | Native / Rust share |
-| --- | ---: | ---: | ---: | ---: |
-| Production | 51,633 | 53,774 | 204 | **50.9170% native** |
-| Tests | 5,578 | 116,677 | 0 | **95.4374% Rust** |
-| All tracked source, including examples | 57,211 | 170,550 | 204 | 74.8141% native |
-
-The manifests contain 378 production files, 397 test files, and two Rust
-examples, or 777 counted source files. The examples contribute 99 Rust code
-lines only to the all-source view. The splitter found 102 test-only ranges in
-87 production Rust files: 43,893 original code lines become 30,789 after
-masking. The 13,104-line delta belongs to tests. Production Rust is 66,878
-raw lines minus 13,104 = 53,774; Rust tests are 103,573 separate lines plus
-13,104 = 116,677.
-
-Compared with verified `eeb30d5`, production native share rose 0.0218
-percentage points and Rust test share rose 3.0024 points. This 0.1.69 native
-cohort retired six Python test suites with 193 named and 195 statically
-expanded cases: CPU embedding (54), equivalence probe (34), mutation campaign
-generation (26), mutation retention (32), workspace hygiene (17), and
-worktree reaping (32). Their Rust contracts contain 195 corresponding cases.
-Two additional Rust cases cover the hook exposure corpus; its two Python
-cases remain active. The pinned tree retains six executable Python suites
-with 122 named and 142 statically expanded cases: candidate review (56),
-call and evidence (39), hardening (12), scan coverage (6), mutation patch
-audit (27), and hook exposure (2). It also retains 34 earlier Python fixture
-inputs and shared `conftest.py`. Seven new equivalence-probe Python input
-fixtures are included in Python test SLOC; they are not Rust tests.
-
-The [CPU embedding map](native-cpu-embed-contract-migration.md),
-[probe map](native-equivalence-probe-contract-migration.md),
-[mutation map](native-mutation-tools-contract-migration.md), and
-[workspace map](native-workspace-corpus-contract-migration.md) record all 197
-Rust case correspondences. Scoped validation passed 197/197 contract cases,
-32/32 discovery cases, 15/15 workspace parity cases, and Clippy. These logs
-do not replace the required full local check and verification gate, pending
-when this evidence was assembled. The last recorded full gate was on earlier
-`415ae7c`, not this source. No matched performance comparison ran for this
-cohort. The prior 134-case paired harness benchmark, at `8d71bca` in
-[history](native-migration-history.md), found 1.53 s Python versus 2.35 s
-Rust, 53.6% slower, with 16.5% lower Rust peak RSS; it is not a measurement
-of this cohort or production throughput.
-
-The [measurement evidence](native-metrics/e246a96-evidence.tar.gz) contains
-classified manifests and hashes independently checked against all 777 counted
-Git blobs and a second archive extraction, per-file Tokei reports, inline AST
-ranges and all 87 masked copies, the Python retirement inventory, case map,
-cohort source hashes, reproduction scripts, and scoped validation logs. The
-SHA-256 of its source-content manifest is
-`9fa38c9c6200bea79bd63c5309c782f9392525bf84cb83af6ac5cdf1dcfb0a31`;
-the evidence archive SHA-256 is
-`d4c8817dbac293b026c72064c88afbf1ed2a0546cfff746f5329a559fb27ed19`.
+implementation. These counts are source composition only: no speed comparison
+was run for this cohort, and the evidence archive it was measured from is not
+kept in the repository.
 
 ## Behavioral migration
 
@@ -175,9 +91,11 @@ Native hook routes preserve explicit partial dispatch selections and custom host
 hook behavior. Compatibility entrypoints may remain thin Python bindings while
 their algorithms execute in Rust. Such bindings still count as Python source.
 
-Test retirement requires a case map and passing native replacements. See
-[the test migration map](native-test-migration.md). Python process and extension
-integration tests remain until their boundaries have native replacements.
+Test retirement requires passing native replacements. Put the old-to-new case
+mapping in the pull request description, not in a page under `docs/`: once the
+Python file is gone the mapping describes nothing a reader can open. Python
+process and extension integration tests remain until their boundaries have
+native replacements.
 
 `forge mutation results --adapter cargo-libtest --report results.txt
 --test tests/math.rs::test_add` parses existing reports without starting a test

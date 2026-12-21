@@ -188,6 +188,6 @@ cgroups; it privately copies and hashes the tool. All seven admission cases and
 ten explicitly provisioned execution cases passed on the integration host,
 including actual Ruff configuration/exclusion behavior and child cleanup. This
 does not establish clean-host execution or arbitrary Ruff-version compatibility.
-The separate [native gate](native-gate-retirement.md) and
+The separate [native gate](native-gate.md) and
 [candidate review](native-candidate-review.md) retain their own execution and
 evidence contracts.
