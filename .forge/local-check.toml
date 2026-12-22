@@ -6,6 +6,10 @@ allowed_untracked_prefixes = ["research/"]
 cpus = 1
 resources = []
 
+[schedule.docs-check]
+cpus = 1
+resources = []
+
 [env]
 CUDA_VISIBLE_DEVICES = ""
 CARGO_BUILD_JOBS = "8"

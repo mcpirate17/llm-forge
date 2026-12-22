@@ -26,8 +26,12 @@ Or choose the repository and report directory explicitly:
 ```bash
 /home/tim/Projects/llm-forge/scripts/reuse-audit \
   --repo /home/tim/Projects/LLM \
-  --out-dir /home/tim/Projects/llm-forge/research/reports/reuse-llm/latest
+  --out-dir ~/.local/state/llm-forge/reuse-llm/latest
 ```
+
+Keep report directories outside this checkout. A full run against a large
+repository writes hundreds of megabytes, and `make docs-check` fails once
+`research/reports` or `.forge/reports` in this checkout holds more than 64 MB.
 
 The launcher uses the audited repository's `.venv/bin/python`, with the current
 Forge source first in `PYTHONPATH`. Set `FORGE_PYTHON` to select a different
@@ -346,7 +350,6 @@ strict Clippy for the library and binary.
 With identical captured Vulture findings, sequential warm classification runs
 took 32.30 seconds in Python and 0.88 seconds in release Rust. A live Rust run
 including Vulture took 2.10 seconds. These are single-run observations on the
-same live checkout, not a statistical performance guarantee. Local validation
-receipts and full parity inputs are saved under
-`research/reports/dead-code/validation/`; the live audit is
-`research/reports/dead-code/llm.json` in this Forge checkout.
+same live checkout, not a statistical performance guarantee. The parity inputs
+and validation receipts were local files and were never committed, so these
+figures cannot be re-checked from this repository.

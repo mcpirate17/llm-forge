@@ -18,10 +18,10 @@ PR.
 2. **Resident-context composition per turn.** For a sampled turn: bytes from
    system prompt, `CLAUDE.md`, `MEMORY.md`, tool results, system-reminder
    blocks, hook `additionalContext`, attachments. Answers "what is actually
-   in the 180K tokens" (roadmap baseline) instead of assuming.
+   in the 180K tokens" ([starting measurement](../performance.md#what-agent-sessions-cost-on-the-host-project)) instead of assuming.
 3. **Resend waste.** Bytes of an attachment or reminder that are byte-
    identical to a prior turn in the same session, re-sent anyway. The
-   roadmap's "CLAUDE.md + MEMORY.md resent 11 times, ~55K tokens" is one
+   starting measurement's "CLAUDE.md + MEMORY.md resent 11 times, ~55K tokens" is one
    instance of this; the ledger must produce that number automatically, not
    by hand-audit.
 4. **Hook ms and tool-output bytes per call.** Per-event `elapsed_ms`
@@ -256,8 +256,8 @@ three ratchet numbers have a few weeks of real receipts behind them.
 
 ## 7. Do-not-build list (carried from `docs/roadmap.md`)
 
-- **Aggressive context compression.** Measured (roadmap) to raise cost 6.8%
-  and halve patch success — the ledger exists partly to keep re-litigating
+- **Aggressive context compression.** Recorded in the roadmap as raising cost 6.8%
+  and halving patch success — the ledger exists partly to keep re-litigating
   this settled, not to reopen it.
 - **LLM-as-judge as a blocking gate.** A judge call is itself a ledger line
   item (tokens, tier, latency) with no measured floor on its own false-
@@ -281,7 +281,7 @@ never retained past char-length):
 | `5e93df87...` | 100,657,017 | 16,194 | 1,830,085,490 | 32,650,034 | 12,093,490 |
 
 Combined across the 5: cache-read tokens are **97.6%** of the
-input+output+cache total (vs. 66% on the roadmap's 40-largest-session
+input+output+cache total (vs. 66% on the starting measurement's 40-largest-session
 sample — these 5 skew toward long-running sessions, which is exactly why
 Question 1's per-tier, per-session breakdown matters more than one repo-wide
 percentage). Tool-result content is **74.3%** of text+tool_result

@@ -41,9 +41,12 @@ The product's value depends on clients actually calling these paths.
 [Performance: what is measured](performance.md) is the one table of results.
 This page does not repeat the numbers. In short:
 
-- **Where Forge is cheaper:** the hook path (about 50 ms down to about 1 ms a
-  call), a signature answer in place of a whole file (2,455 tokens down to 383),
-  repeated context compaction, and warm MCP calls for source reads.
+- **Where a measured cost went down:** a signature answer in place of a whole
+  file (2,455 tokens down to 383), repeated context compaction, and warm MCP
+  calls for source reads. Forge's own hooks also got cheaper when they moved from
+  Python to Rust (about 50 ms to about 1 ms for Read and Bash checks, 55 ms to
+  41 ms for Edit; from pull request descriptions, no receipt). That is less
+  overhead from Forge, not a saving against running without it.
 - **Where Forge is slower:** native relocation of console launchers (1.38 times
   Python at 16 scripts, 10.72 times at 256) and the confined `python_test_report`
   over MCP (about 80 ms against about 2.3 ms from the CLI).

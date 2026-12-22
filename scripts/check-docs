@@ -14,7 +14,7 @@ MAX_DOC_PAGES=84          # Markdown pages under docs/
 MAX_PAGE_BYTES=60000      # one Markdown page under docs/
 MAX_DOCS_BYTES=1750000    # every tracked file under docs/
 MAX_RESEARCH_BYTES=1200000  # every tracked file under research/
-MAX_SCRATCH_MB=64         # everything on disk under research/reports, tracked or not
+MAX_SCRATCH_MB=64         # everything on disk under each report folder, tracked or not
 
 root="${1:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
 cd -- "$root"
@@ -151,13 +151,14 @@ research_bytes="$(bytes_of "$tmp/research")"
 if [ "$research_bytes" -gt "$MAX_RESEARCH_BYTES" ]; then
   echo "research/ holds $research_bytes tracked bytes; the budget is $MAX_RESEARCH_BYTES" >> "$tmp/found"
 fi
-if [ -d research/reports ]; then
-  scratch_mb="$(du -sm research/reports | cut -f1)"
+for scratch in research/reports .forge/reports; do
+  [ -d "$scratch" ] || continue
+  scratch_mb="$(du -sm "$scratch" | cut -f1)"
   if [ "$scratch_mb" -gt "$MAX_SCRATCH_MB" ]; then
-    echo "research/reports holds $scratch_mb MB on disk; the budget is $MAX_SCRATCH_MB. Largest entries:" >> "$tmp/found"
-    du -sm research/reports/* | sort -rn | head -n 5 | sed 's/^/  /' >> "$tmp/found"
+    echo "$scratch holds $scratch_mb MB on disk; the budget is $MAX_SCRATCH_MB. Largest entries:" >> "$tmp/found"
+    du -sm "$scratch"/* | sort -rn | head -n 5 | sed 's/^/  /' >> "$tmp/found"
   fi
-fi
+done
 report 'Over budget. Replace or delete something, or raise the budget at the top of scripts/check-docs and say why in the pull request'
 
 # 4. Data files. A receipt or benchmark artifact is kept only while something

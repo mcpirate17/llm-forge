@@ -113,7 +113,8 @@ below; `make local-check` runs it on every change.
   page or source file links to it.** Delete the file in the change that removes its last
   link.
 - **Scratch output is not committed.** Send it outside the checkout, or to
-  `research/reports/`, which Git ignores and the check caps at 64 MB on disk.
+  `research/reports/` or `.forge/reports/`, which Git ignores and the check caps at
+  64 MB each on disk.
 - **The budgets at the top of `scripts/check-docs` only go up on purpose.** Delete or
   replace something first. If the change still needs more room, raise the number in the
   same pull request and say why in its description.

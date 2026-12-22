@@ -122,6 +122,22 @@ Source: [`ledger/cost_budget_baseline.json`](../ledger/cost_budget_baseline.json
 Metric definitions are in [the ledger page](ledger.md). The baseline has not
 been re-recorded since, so this page cannot say whether these numbers went down.
 
+The measurement that started the work, on the same host project. It has no
+receipt file: the figures come from the roadmap as first committed on
+2026-09-12 (`83504e7`), which does not record the date or the method. Design
+pages cite them as the starting measurement.
+
+| What | Value |
+| --- | --- |
+| Share of spend that is cache reads, 40 largest sessions | 66% (16.77 billion tokens); output is 16% |
+| Mean context resident per turn | about 180,000 tokens |
+| Instruction files re-sent in one 947-call session | 11 times, about 55,000 tokens |
+| Hook text in that session | about 9,500 tokens |
+| Fixed hook time per Bash call | about 55 ms before and 48 ms after; hook logic was 17 ms and 5.5 ms, the rest two Python starts |
+
+None of these has been taken again with the same method, so they say where the
+cost was, not how much of it Forge removed.
+
 ## Not measured
 
 - **An agent task with Forge against the same task without it:** same model,

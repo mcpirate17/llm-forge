@@ -113,7 +113,9 @@ exists on the target branch, that policy governs. Updating a working-tree policy
 alone does not change the authoritative gate. A failed or interrupted newer
 attempt cannot be hidden by verifying an older PASS. Untracked `research/`
 drafts are excluded, on the assumption that checks do not read them; the receipt
-does not attest those drafts. Other untracked files and tracked changes block
+does not attest those drafts. One check does look: `docs-check` measures how much
+disk `research/reports` and `.forge/reports` each use, tracked or not, and fails
+above 64 MB. Other untracked files and tracked changes block
 the committed check.
 
 `make local-check LOCAL_CHECK_ARGS=` selects checks from changed paths. Runner,
