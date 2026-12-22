@@ -255,12 +255,7 @@ fn open_dir_mode(root: &Dir, path: &str, policy: ReadPolicy) -> Result<Dir> {
     }
     Ok(current)
 }
-fn child(
-    parent: &Dir,
-    name: &std::ffi::OsStr,
-    policy: ReadPolicy,
-    ancestor: bool,
-) -> Result<Dir> {
+fn child(parent: &Dir, name: &std::ffi::OsStr, policy: ReadPolicy, ancestor: bool) -> Result<Dir> {
     let before = parent.symlink_metadata(name)?;
     let sticky = ancestor && before.uid() == 0 && before.mode() & libc::S_ISVTX != 0;
     ensure!(

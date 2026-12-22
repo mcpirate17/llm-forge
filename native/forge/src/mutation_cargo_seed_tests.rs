@@ -632,8 +632,8 @@ fn unrelated_sibling_activity_in_an_ancestor_does_not_refuse_the_cache() {
 #[test]
 fn a_replaced_or_repermissioned_ancestor_is_still_refused() {
     let root = tempfile::tempdir().unwrap();
-    let parent = cap_std::fs::Dir::open_ambient_dir(root.path(), cap_std::ambient_authority())
-        .unwrap();
+    let parent =
+        cap_std::fs::Dir::open_ambient_dir(root.path(), cap_std::ambient_authority()).unwrap();
     let ancestor = root.path().join("ancestor");
     directory(&ancestor);
     let stat = || parent.symlink_metadata("ancestor").unwrap();
