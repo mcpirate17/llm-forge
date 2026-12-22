@@ -72,7 +72,7 @@ fn value(output: Output) -> Value {
 fn decision(value: &Value) -> &str {
     value["hookSpecificOutput"]["permissionDecision"]
         .as_str()
-        .unwrap()
+        .unwrap_or("none")
 }
 fn bash(command: &str) -> String {
     json!({"tool_name":"Bash","tool_input":{"command":command}}).to_string()
@@ -102,7 +102,7 @@ fn native_guards_run_with_empty_path_and_obsolete_partial_selection() {
                     legacy,
                     standalone
                 ))),
-                "allow"
+                "none"
             );
         }
     }
@@ -250,7 +250,7 @@ fn native_guard_enforces_local_ai_authority_without_running_the_command() {
             false,
             local_runtime,
         ));
-        assert_eq!(decision(&out), if denied { "deny" } else { "allow" });
+        assert_eq!(decision(&out), if denied { "deny" } else { "none" });
         if denied {
             assert!(out.to_string().contains("zero approval authority"));
         }

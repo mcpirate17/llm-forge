@@ -107,7 +107,7 @@ pub fn evaluate(operation: &str, request: &Value) -> Result<Value> {
         "guard-check-command" => {
             let argv: Vec<String> = serde_json::from_value(value(request, "argv")?.clone())
                 .context("legacy guard-check-command expects string argv")?;
-            Ok(json!(bash_guard::check_command(&argv)))
+            Ok(json!(bash_guard::check_command(&argv, false)))
         }
         "impact-classify" => {
             let (tier, detail) = bash_impact::classify(field(request, "command")?);

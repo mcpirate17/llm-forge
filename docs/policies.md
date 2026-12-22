@@ -10,7 +10,7 @@ Why: two agents, or an agent and a maintainer, otherwise change the same paths u
 
 Implemented by:
 
-- The PreToolUse claim gate denies edits without a live claim ([install](install.md)).
+- The PreToolUse claim gate denies edits without a live claim in `enforce` mode and adds a note in `warn` mode ([install](install.md)).
 - `forge claim create|release|touch|list`. `create` takes paths and `--justification`. `--expected-minutes` defaults to 45, `--max-minutes` to 60; `--hours H` sets the maximum in hours instead, still at most 2.
 - `forge branch-policy` (`check-branch`, `bind`, `unbind`, `audit`, `status`, `exposed`) checks branch names and binds a branch to a claim.
 - `forge workspace-hygiene` reports unowned or stale trees and checkout exposure. `--exit-nonzero-on-exposure` makes it a gate.
@@ -53,6 +53,6 @@ Why: every token spent reading is not spent on the task.
 
 Implemented by:
 
-- The PreToolUse whole-file Read guard denies an unranged Read of a code file of 400 or more lines (fixed threshold).
+- The PreToolUse whole-file Read guard denies an unranged Read of a code file of 400 or more lines (fixed threshold) in `enforce` mode and adds a note in `warn` mode.
 - The PostToolUse read-budget advisory adds one line per `READ_BUDGET_STEP_TOKENS` (default 30,000) Read tokens in a session; it never blocks.
 - `forge context telemetry record|hook-context|summary` records context sizes only, never tool contents. See [context](context.md).

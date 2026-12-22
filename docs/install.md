@@ -83,9 +83,9 @@ Rules to know:
 ## Provider hooks
 
 ```sh
-forge providers --host /path/to/host --provider claude install --mode enforce            # plan
-forge providers --host /path/to/host --provider claude install --mode enforce --apply
-forge providers --host /path/to/host --provider claude check --mode enforce
+forge providers --host /path/to/host --provider claude install --mode warn            # plan
+forge providers --host /path/to/host --provider claude install --mode warn --apply
+forge providers --host /path/to/host --provider claude check --mode warn
 forge providers --host /path/to/host --provider claude uninstall --apply
 forge providers --host /path/to/host --provider claude rollback --apply
 ```
@@ -99,12 +99,14 @@ forge providers --host /path/to/host --provider claude rollback --apply
 
 Qwen and Grok get no tool guards. A passing `check` does not prove a live client implements every configured event.
 
-**Before the first edit.** With `claude` or `codex` hooks, every Edit, Write, NotebookEdit, `mcp__forge__code_replace`, `code_diff`, `code_restore` and shell write is denied until both hold:
+**Warn or enforce.** `warn`, the default, advises: a guard that would block adds one note per kind and session, and the call goes ahead. It still blocks four shell commands whose damage cannot be undone: force push, `git reset --hard`, `git clean` and recursive deletes outside the project. Use `--mode enforce` when several agents share a checkout and every edit must be claimed ([details](routing.md#forge_modewarn-default-enforce)). In neither mode does Forge approve a command for you: one that passes the guards still meets the client's own permission prompt.
+
+**Before the first edit, in `enforce` mode.** With `claude` or `codex` hooks, every Edit, Write, NotebookEdit, `mcp__forge__code_replace`, `code_diff`, `code_restore` and shell write is denied until both hold:
 
 1. The session has called `mcp__forge__code_inspect`, `code_fold` or `code_search` (bind a harness, below) or any `code-review-graph` MCP tool.
-2. The editing owner holds a live claim on the path or a parent directory, made in a Git checkout with `forge claim create --justification TEXT PATH...` (the denial's `make governance-claim` needs `conductor.mk`). The owner is `GOVERNANCE_OWNER` from the client's environment, else the worktree directory or branch name; a vendor name such as `claude` never owns a claim, so on a detached HEAD export `GOVERNANCE_OWNER` before starting the client. Outside Git every edit is denied.
+2. The editing owner holds a live claim on the path or a parent directory, made in a Git checkout with `forge claim create --justification TEXT PATH...`. The owner is `GOVERNANCE_OWNER` from the client's environment, else the worktree directory or branch name; a vendor name such as `claude` never owns a claim, so on a detached HEAD export `GOVERNANCE_OWNER` before starting the client. Outside Git every edit is denied.
 
-`--mode warn` does not relax this. A default claim lasts at most 60 minutes ([messaging](messaging.md)); guards are in [harness](harness.md).
+In `warn` mode the same two conditions produce a note instead of a denial. A default claim lasts at most 60 minutes ([messaging](messaging.md)); guards are in [harness](harness.md).
 
 - Mode defaults to `warn`; `enforce` must be chosen explicitly. Use the same `--mode`, `--identity` and `--binary` for `install` and `check`.
 - `--binary` must be a native ELF executable named `forge` whose version probe matches. Default is the running binary. `check` runs a version probe bounded to 2 seconds and 4 KiB and never starts messaging.

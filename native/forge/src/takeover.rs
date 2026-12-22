@@ -587,3 +587,26 @@ pub fn python_status(settings: &Value, host: &Path, event: &str) -> String {
         "n/a".to_string()
     }
 }
+
+#[cfg(test)]
+mod restore_tests {
+    use super::*;
+
+    #[test]
+    fn restore_rewrites_a_narrowed_matcher_and_leaves_an_equal_one() {
+        let host = tempfile::tempdir().unwrap();
+        let entry = |matcher: &str| {
+            json!({"matcher": matcher, "hooks": [{"type": "command",
+                "command": "python dispatch.py PreToolUse"}]})
+        };
+        for (current, restored) in [("Edit", vec!["PreToolUse"]), (".*", vec![])] {
+            let record = Map::from_iter([("PreToolUse".to_owned(), entry(".*"))]);
+            fs::create_dir_all(host.path().join(".claude")).unwrap();
+            write_record(host.path(), &record).unwrap();
+            let mut settings = json!({"hooks": {"PreToolUse": [entry(current)]}});
+            assert_eq!(restore(&mut settings, host.path()).unwrap(), restored);
+            assert_eq!(settings["hooks"]["PreToolUse"], json!([entry(".*")]));
+            assert!(!takeover_path(host.path()).exists());
+        }
+    }
+}

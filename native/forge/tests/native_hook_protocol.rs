@@ -133,30 +133,23 @@ fn provider_projection_preserves_native_denials_and_malformed_input_refusals() {
 }
 
 #[test]
-fn codex_plain_allow_is_quiet_and_claude_retains_its_decision() {
+fn passing_the_guards_never_approves_a_command() {
     let host = support::Host::new();
     let caller = support::Host::new();
     let input = json!({"tool_name":"Bash","tool_input":{"command":"echo fixture"}}).to_string();
-    let claude = value(call(
-        &host,
-        &caller,
-        "PreToolUse",
-        "claude",
-        &input,
-        "--host",
-    ));
-    assert_eq!(claude["hookSpecificOutput"]["permissionDecision"], "allow");
-    let codex = value(call(
-        &host,
-        &caller,
-        "PreToolUse",
-        "codex",
-        &input,
-        "--host",
-    ));
-    assert!(codex["hookSpecificOutput"]
-        .get("permissionDecision")
-        .is_none());
+    for protocol in ["claude", "codex"] {
+        let answer = value(call(
+            &host,
+            &caller,
+            "PreToolUse",
+            protocol,
+            &input,
+            "--host",
+        ));
+        assert!(answer["hookSpecificOutput"]
+            .get("permissionDecision")
+            .is_none());
+    }
 }
 
 #[test]

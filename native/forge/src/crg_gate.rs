@@ -229,7 +229,8 @@ fn prune_stale_state(dir: &Path) -> std::io::Result<()> {
         let Ok(entry) = entry else { continue };
         let path = entry.path();
         let matches = path.extension().and_then(|s| s.to_str()) == Some("pending")
-            || path.to_string_lossy().ends_with(".graph-used");
+            || path.to_string_lossy().ends_with(".graph-used")
+            || path.to_string_lossy().ends_with(".noticed");
         if !matches {
             continue;
         }
@@ -252,6 +253,35 @@ pub fn start(payload: &Value) -> std::io::Result<()> {
         write_state(&state_path(&dir, &key, "pending"))?;
     }
     Ok(())
+}
+
+/// Whether this session has not yet been told `notice`, recording that it now
+/// has. Without a session or a writable state directory the answer is yes:
+/// repeating advice costs tokens, losing it costs the advice.
+pub fn first_notice(payload: &Value, notice: &str) -> bool {
+    let Some(key) = state_key(payload) else {
+        return true;
+    };
+    let record = || -> std::io::Result<bool> {
+        let path = state_path(&ensure_state_dir()?, &key, "noticed");
+        let line = notice.replace('\n', " ");
+        match std::fs::read_to_string(&path) {
+            Ok(seen) if seen.lines().any(|one| one == line) => return Ok(false),
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+        let mut file = std::fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .mode(0o600)
+            .open(path)?;
+        writeln!(file, "{line}")?;
+        Ok(true)
+    };
+    record().unwrap_or_else(|error| {
+        eprintln!("forge: cannot remember shown advice: {error}");
+        true
+    })
 }
 
 /// Record a graph tool call before it queries the graph. `mark` has no
@@ -939,6 +969,20 @@ pub(crate) mod tests {
         let record: Value = serde_json::from_str(log.lines().last().unwrap()).unwrap();
         assert_eq!(record["path"], "a.py");
         assert_eq!(record["checkout"], linked.to_string_lossy().as_ref());
+        {
+            let _dir_guard = with_state_dir(&repo.state_dir);
+            std::env::set_var("CRG_GATE_ENFORCE_WORKTREES", "0");
+            let common = repo.common_dir();
+            let answer = verify(
+                &payload,
+                "claude",
+                &repo.root,
+                Some(&common),
+                &HashMap::new(),
+            );
+            std::env::remove_var("CRG_GATE_ENFORCE_WORKTREES");
+            assert_eq!(answer.unwrap(), Value::Null, "0 only records the write");
+        }
         let _ = std::fs::remove_dir_all(linked);
     }
 
@@ -1108,5 +1152,79 @@ pub(crate) mod tests {
         let nested = repo.root.join("a/b/c");
         std::fs::create_dir_all(&nested).unwrap();
         assert_eq!(checkout_of(&nested).unwrap().0, repo.root);
+    }
+
+    #[test]
+    fn stale_markers_go_and_recent_ones_stay() {
+        let repo = ScratchRepo::new("prune");
+        let day = std::time::Duration::from_secs(24 * 60 * 60);
+        let old = |name: &str, days: f64| {
+            let path = repo.state_dir.join(name);
+            let file = std::fs::File::create(&path).unwrap();
+            file.set_modified(std::time::SystemTime::now() - day.mul_f64(days))
+                .unwrap();
+            path
+        };
+        let suffixes = ["pending", "graph-used", "noticed"];
+        let stale = suffixes.map(|suffix| old(&format!("stale.{suffix}"), 2.1));
+        let recent = suffixes.map(|suffix| old(&format!("recent.{suffix}"), 1.9));
+        let unrelated = old("stale.other", 9.0);
+        prune_stale_state(&repo.state_dir).unwrap();
+        assert!(stale.iter().all(|path| !path.exists()));
+        assert!(recent.iter().all(|path| path.exists()));
+        assert!(unrelated.exists());
+    }
+
+    #[test]
+    fn advice_is_new_once_per_session_and_always_without_one() {
+        let repo = ScratchRepo::new("notice");
+        let _dir_guard = with_state_dir(&repo.state_dir);
+        let (one, two) = (payload("s1", ""), payload("s2", ""));
+        assert!(first_notice(&one, "a"));
+        assert!(!first_notice(&one, "a"));
+        assert!(first_notice(&one, "b"));
+        assert!(first_notice(&two, "a"));
+        assert!(first_notice(&json!({}), "a") && first_notice(&json!({}), "a"));
+    }
+
+    #[test]
+    fn mark_accepts_the_camel_case_payload_and_ignores_other_tools() {
+        let repo = ScratchRepo::new("mark-camel");
+        let _dir_guard = with_state_dir(&repo.state_dir);
+        let used = |payload: &Value| {
+            state_path(&repo.state_dir, &state_key(payload).unwrap(), "graph-used").is_file()
+        };
+        let graph =
+            json!({"sessionId": "g", "tool_name": "", "toolName": "mcp__forge__code_search"});
+        mark(&graph).unwrap();
+        assert!(used(&graph));
+        let other = json!({"sessionId": "o", "toolName": "Bash"});
+        mark(&other).unwrap();
+        assert!(!used(&other));
+    }
+
+    #[test]
+    fn a_command_runs_in_its_own_directory_before_the_session_one() {
+        let root = Path::new("/repo");
+        for (payload, expected) in [
+            (json!({}), "/repo"),
+            (json!({"cwd": ""}), "/repo"),
+            (json!({"cwd": "sub"}), "/repo/sub"),
+            (json!({"cwd": "/other"}), "/other"),
+            (
+                json!({"cwd": "/other", "tool_input": {"workdir": "x"}}),
+                "/other/x",
+            ),
+            (
+                json!({"cwd": "/other", "tool_input": {"workdir": "", "cwd": "/y"}}),
+                "/y",
+            ),
+        ] {
+            assert_eq!(
+                command_cwd(&payload, root),
+                Path::new(expected),
+                "{payload}"
+            );
+        }
     }
 }
