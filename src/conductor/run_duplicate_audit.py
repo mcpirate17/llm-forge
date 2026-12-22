@@ -608,7 +608,8 @@ def run_jscpd(
         executable = root / "node_modules" / ".bin" / "jscpd"
         if not executable.exists():
             print(
-                f"jscpd not found at {executable}. Run npm install in {root}.",
+                f"jscpd not found at {executable}. "
+                f"Run `npm install --no-save jscpd@4.2.1` in {root}.",
                 file=sys.stderr,
             )
             return 127
