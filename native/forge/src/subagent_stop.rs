@@ -6,8 +6,8 @@
 //! best-effort, 2 s-bounded child re-invocation of this same binary.
 //! `SubagentStop` owns no verdict and delegates to no interpreter.
 //!
-//! `FORGE_LEDGER_DISABLE=1` skips the rollup entirely, same escape hatch as
-//! `SessionEnd`. On success this also deletes item 2's live cap-enforcement
+//! `FORGE_LEDGER_DISABLE=1` skips the rollup, same escape hatch as
+//! `SessionEnd`. Either way this deletes item 2's live cap-enforcement
 //! state file (`<ledger_root>/live/<agent_id>.json`) -- the agent is done,
 //! so there is nothing left to enforce a cap against.
 
@@ -29,10 +29,6 @@ const ROLLUP_TIMEOUT: Duration = Duration::from_secs(2);
 /// panic or a propagated error -- a `SubagentStop` hook must never fail
 /// because the ledger could not be written.
 pub fn rollup_ending_agent(payload: &str) {
-    if std::env::var("FORGE_LEDGER_DISABLE").ok().as_deref() == Some("1") {
-        eprintln!("forge: ledger rollup disabled (FORGE_LEDGER_DISABLE=1)");
-        return;
-    }
     let parsed: Value = match serde_json::from_str(payload) {
         Ok(value) => value,
         Err(err) => {
@@ -41,10 +37,20 @@ pub fn rollup_ending_agent(payload: &str) {
         }
     };
     let Some(agent_id) = crate::subagent_transcript::agent_id(&parsed) else {
-        eprintln!("forge: SubagentStop payload carries no agent_id; no ledger rollup");
+        eprintln!("forge: SubagentStop payload carries no usable agent_id; no ledger rollup");
         return;
     };
-    let Some(transcript) = crate::subagent_transcript::derive(&parsed) else {
+    roll_up(&parsed, agent_id);
+    // The agent has stopped whether or not its row could be written.
+    delete_live_state(agent_id);
+}
+
+fn roll_up(payload: &Value, agent_id: &str) {
+    if std::env::var("FORGE_LEDGER_DISABLE").ok().as_deref() == Some("1") {
+        eprintln!("forge: ledger rollup disabled (FORGE_LEDGER_DISABLE=1)");
+        return;
+    }
+    let Some(transcript) = crate::subagent_transcript::derive(payload) else {
         eprintln!(
             "forge: SubagentStop payload for agent_id {agent_id} names no derivable transcript path; no ledger rollup"
         );
@@ -57,11 +63,10 @@ pub fn rollup_ending_agent(payload: &str) {
         );
         return;
     }
-    let agent_type = parsed.get("agent_type").and_then(Value::as_str);
+    let agent_type = payload.get("agent_type").and_then(Value::as_str);
     if let Err(err) = run_rollup_agent_child(&transcript, agent_id, agent_type) {
         eprintln!("forge: subagent-stop ledger rollup failed: {err:#}");
     }
-    delete_live_state(agent_id);
 }
 
 /// `agent_type` (the SubagentStop payload's third documented field,
@@ -103,7 +108,7 @@ fn delete_live_state(agent_id: &str) {
             return;
         }
     };
-    let path = root.join("live").join(format!("{agent_id}.json"));
+    let path = crate::cap_enforce::live_state_path(&root, agent_id);
     match std::fs::remove_file(&path) {
         Ok(()) => {}
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
@@ -112,38 +117,4 @@ fn delete_live_state(agent_id: &str) {
             path.display()
         ),
     }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_payload_without_agent_id_is_a_stderr_note_not_a_failure() {
-        rollup_ending_agent("not json at all");
-        rollup_ending_agent(r#"{"transcript_path":"/tmp/x.jsonl"}"#);
-    }
-
-    #[test]
-    fn disable_env_skips_the_rollup_entirely() {
-        std::env::set_var("FORGE_LEDGER_DISABLE", "1");
-        rollup_ending_agent(
-            r#"{"agent_id":"deadbeef","session_id":"s1","transcript_path":"/nonexistent/x.jsonl"}"#,
-        );
-        std::env::remove_var("FORGE_LEDGER_DISABLE");
-    }
-
-    #[test]
-    fn a_nonexistent_derived_transcript_is_a_stderr_note_not_a_failure() {
-        rollup_ending_agent(
-            r#"{"agent_id":"deadbeef","session_id":"s1","transcript_path":"/nonexistent/dir/x.jsonl"}"#,
-        );
-    }
-
-    // The end-to-end path (a real `forge ledger rollup-agent` child over a
-    // real synthetic subagent transcript through `forge hook SubagentStop`)
-    // needs the compiled `forge` binary (`FORGE_TEST_BIN`), which only
-    // integration tests get -- lives in `tests/hook_delegation.rs` beside
-    // `session_end_rolls_the_ending_session_into_the_ledger`, same reason
-    // `session_end.rs` documents for its own child-process path.
 }

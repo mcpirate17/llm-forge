@@ -154,7 +154,7 @@ pub(crate) fn check_with_deadline(
     verdict_for(&mut state, &state_path, &class, cap_tokens)
 }
 
-fn live_state_path(ledger_root: &Path, agent_id: &str) -> PathBuf {
+pub(crate) fn live_state_path(ledger_root: &Path, agent_id: &str) -> PathBuf {
     ledger_root.join("live").join(format!("{agent_id}.json"))
 }
 
