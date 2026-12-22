@@ -125,7 +125,7 @@ fn run_multi(h: &Harness, selection: &[&str]) -> Value {
 }
 
 #[test]
-#[ignore = "requires existing real guest pins and fresh owned delegated unit; sequential control"]
+#[ignore = "requires fresh delegated unit, FORGE_TEST_BIN, FORGE_TEST_PYTHON, FORGE_TEST_SLOP_EXTENSION, FORGE_TEST_SLOP_SHA256; sequential control"]
 fn repeated_modules_execute_one_live_stage_with_strong_and_weak_oracles() {
     let h = multi_harness(false);
     let value = run_multi(&h, &["--module", EXPECTED[0], "--module", SECOND]);
@@ -134,7 +134,7 @@ fn repeated_modules_execute_one_live_stage_with_strong_and_weak_oracles() {
 }
 
 #[test]
-#[ignore = "requires existing real guest pins and fresh owned delegated unit; sequential control"]
+#[ignore = "requires fresh delegated unit, FORGE_TEST_BIN, FORGE_TEST_PYTHON, FORGE_TEST_SLOP_EXTENSION, FORGE_TEST_SLOP_SHA256; sequential control"]
 fn automatic_changed_and_all_tracked_match_live_modules_without_mutating_head_or_index() {
     let h = multi_harness(false);
     let changed = run_multi(&h, &["--changed-from", &h.commit]);
@@ -173,7 +173,7 @@ fn move_base(h: &Harness, name: &str) -> String {
 }
 
 #[test]
-#[ignore = "requires existing real guest pins and fresh owned delegated unit; sequential control"]
+#[ignore = "requires fresh delegated unit, FORGE_TEST_BIN, FORGE_TEST_PYTHON, FORGE_TEST_SLOP_EXTENSION, FORGE_TEST_SLOP_SHA256; sequential control"]
 fn automatic_selection_refuses_original_index_or_base_drift_after_ready_and_cleans_all_owners() {
     for base_drift in [false, true] {
         let h = multi_harness(true);

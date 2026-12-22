@@ -227,7 +227,7 @@ fn assert_identity(output: &std::process::Output, observation: &Path, marker: &s
 }
 
 #[test]
-#[ignore = "real native builds: requires FORGE_TEST_CARGO_BIN, FORGE_TEST_CARGO_HOME_SEED and FORGE_TEST_GRAPH_PYTHON; optional FORGE_CONTRACT_PYTHON_LIB_DIR"]
+#[ignore = "real native builds: requires FORGE_TEST_CARGO_BIN, FORGE_TEST_CARGO_HOME_SEED and FORGE_TEST_GRAPH_PYTHON; a contract Python library folder is optional"]
 fn real_cli_provisions_guest_artifacts_checks_identity_and_preserves_failure() {
     let bin = PathBuf::from(
         std::env::var_os("FORGE_TEST_CARGO_BIN").expect("explicit native toolchain required"),

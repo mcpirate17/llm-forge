@@ -44,7 +44,7 @@ BASELINE_EXPIRES ?= $(shell $(UV) run python -c \
   'import tomllib; from conductor.project_paths import project_paths; \
    print(tomllib.loads(project_paths(".").policy_path.read_text(encoding="utf-8"))["baseline_expires"])')
 
-.PHONY: build install test test-install test-contract-registry test-python-contracts native gate candidate-review local-preview local-check local-verify \
+.PHONY: build install test test-install test-sandbox test-contract-registry test-python-contracts native gate candidate-review local-preview local-check local-verify \
 	mutation-plan mutation-generate mutation-engine-run mutation-evidence \
 	mutation-canary mutation-coverage baselines baseline-jscpd baseline-pmd \
 	baseline-complexity baseline-vulture help
@@ -73,6 +73,10 @@ test: test-install  ## Run all default native release tests without interpreter 
 	$(MAKE) test-contract-registry
 	$(NATIVE_ENV) cargo +1.98.0 test --release --locked --jobs "$(CARGO_BUILD_JOBS)" --manifest-path native/slop-core/Cargo.toml
 	$(NATIVE_ENV) FORGE_TEST_BIN="$$(cd "$(FORGE_TARGET_ROOT)/test-install" && pwd -P)/bin/forge" cargo +1.98.0 test --release --locked --jobs "$(CARGO_BUILD_JOBS)" --manifest-path Cargo.toml --target-dir "$(FORGE_TARGET_ROOT)"
+
+SANDBOX_PYTHON ?=
+test-sandbox: test-install  ## Run the #[ignore]d sandbox tests in delegated cgroups (SANDBOX_PYTHON=/venv/bin/python)
+	$(NATIVE_ENV) FORGE_INSTALL_ROOT="$(FORGE_TARGET_ROOT)/test-install" SANDBOX_PYTHON="$(SANDBOX_PYTHON)" scripts/test-sandbox "$(FORGE_TARGET_ROOT)"
 
 # This native feature matrix retains all 33 discovery cases and the library's
 # Slop-consumer registry assertion; it never enables python/python-compat-tests.
