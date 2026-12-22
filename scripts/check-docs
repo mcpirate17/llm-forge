@@ -12,10 +12,10 @@ export LC_ALL=C
 # Budgets. Each sits just above what the repository holds today. A change that
 # needs more room raises the number here, in the same pull request, and says why
 # in its description. Prefer replacing or deleting something first.
-MAX_DOC_PAGES=84          # Markdown pages under docs/
-MAX_PAGE_BYTES=60000      # one Markdown page under docs/
-MAX_DOCS_BYTES=1750000    # every tracked file under docs/
-MAX_RESEARCH_BYTES=1200000  # every tracked file under research/
+MAX_DOC_PAGES=20          # Markdown pages under docs/
+MAX_PAGE_BYTES=36000      # one Markdown page under docs/
+MAX_DOCS_BYTES=1200000    # every tracked file under docs/
+MAX_RESEARCH_BYTES=250000 # every tracked file under research/
 MAX_SCRATCH_MB=64         # everything on disk under each report folder, tracked or not
 
 root="${1:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
@@ -185,6 +185,14 @@ if [ -s "$tmp/data" ]; then
 fi
 grep -v -x -F -f "$tmp/kept" "$tmp/data" > "$tmp/found" || true
 report 'Data file that nothing cites. Link it from the page that uses its numbers, or delete it'
+
+# 5. Machine paths. A page is read on other people's machines, so it names no
+#    one's home directory. Write ~, $HOME or a path inside the repository.
+: > "$tmp/found"
+if [ -s "$tmp/linked-from" ]; then
+  tr '\n' '\0' < "$tmp/linked-from" | xargs -0 grep -H -n -o -E '(/home|/Users)/[A-Za-z0-9._-]+' 2>/dev/null > "$tmp/found" || true
+fi
+report 'Home directory path in a page. Write ~ or a path inside the repository'
 
 if [ "$problems" -gt 0 ]; then
   printf '\ndocs-check: failed, %s reported. The rules are in AGENTS.md, "Documentation and research files".\n' "$problems"

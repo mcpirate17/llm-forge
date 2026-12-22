@@ -115,6 +115,8 @@ on-disk size of the ignored report folders, which no commit can change.
 - **A tracked file under `research/`, or a data file under `docs/`, stays only while a
   page or source file links to it.** Delete the file in the change that removes its last
   link.
+- **A page names no home directory.** Write `~`, `$HOME` or a path inside the
+  repository, never `/home/<name>` or `/Users/<name>`.
 - **Scratch output is not committed.** Send it outside the checkout, or to
   `research/reports/` or `.forge/reports/`, which Git ignores and the check caps at
   64 MB each on disk.
