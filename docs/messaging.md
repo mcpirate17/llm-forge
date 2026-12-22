@@ -17,7 +17,7 @@ Every message read costs context, so send a pointer (a few lines plus a file pat
 
 Agents are identities in a per-host registry, `<host>/.agents/a2a/agents.json`, each with a store `<identity>/store.sqlite`. Endpoints bind to loopback, registry tokens guard writes to a recipient, and sender names are cooperative metadata within one local trust domain.
 
-Each agent needs a name and a free loopback port:
+Each agent needs a name and a free loopback port. Forge has no built-in names or ports: the first `init` for a name must pass `--port`, and a registered name keeps its port.
 
 ```sh
 forge mailbox --host /path/to/host init --name reviewer --port 18101

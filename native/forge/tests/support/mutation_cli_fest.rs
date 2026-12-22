@@ -1039,7 +1039,7 @@ impl Drop for Notice {
         eprintln!(
             "{}",
             json!({"kind":"fest-fixture","root":&self.root,
-            "control":self.control,"state":self.state,"scope":"owned fixture; raw evidence retained"})
+            "control":self.control,"state":self.state,"scope":"owned fixture; kept only if cleanup is uncertain"})
         );
     }
 }
@@ -1128,11 +1128,7 @@ fn exercise(cfg: &Config, config_bytes: &[u8], strong: bool, collection: bool) {
     );
     host.settle(&shown, &receipt);
     assert!(!host.uncertain.get(), "fixture cleanup was not verified");
-    // Retain the verified fixture and observations for independent review.
-    // CargoFixture owns no live process here; its TempDir otherwise removes the evidence.
     notice.state = "completed_and_cleanup_verified";
-    drop(notice);
-    std::mem::forget(host);
 }
 
 #[test]

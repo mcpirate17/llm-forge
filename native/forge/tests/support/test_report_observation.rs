@@ -449,11 +449,10 @@ async fn observe(observation: &mut Observation) -> Result<()> {
     client.try_finish().await?;
     observation.done("adapter_eof", began);
     service.save("observation-before-cleanup", observation.data.clone());
-    let state = service.state.clone();
     let began = observation.start("service_cleanup");
     service.finish().await;
     observation.done("service_cleanup", began);
-    observation.data["cleanup"] = json!({"verified":true,"state":state,"record_scope":"see separately retained service-cleanup/cleanup-observation records"});
+    observation.data["cleanup"] = json!({"verified":true});
     ensure!(
         observation.data["phases"]
             .as_array()
@@ -464,12 +463,6 @@ async fn observe(observation: &mut Observation) -> Result<()> {
     );
     observation.data["valid"] = json!(true);
     observation.persist()?;
-    fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(state.join("observation-final.json"))?
-        .write_all(&serde_json::to_vec_pretty(&observation.data)?)?;
     Ok(())
 }
 

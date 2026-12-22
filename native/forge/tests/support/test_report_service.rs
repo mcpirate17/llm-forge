@@ -445,7 +445,7 @@ impl Running {
             }
         }).await.unwrap()
     }
-    pub async fn shutdown_during_report(self, status: &Value, pids: &[u32]) {
+    pub async fn shutdown_during_report(self, status: &Value, pids: &[u32]) -> tempfile::TempDir {
         let parent = self.owned_parent(status);
         let report = &status["python_test_report"];
         let scratch = Path::new(report["scratch_path"].as_str().unwrap());
@@ -481,7 +481,7 @@ impl Running {
         self.save("daemon-cleanup-before-manager-stop",json!({"worker_scratch_and_groups_absent":true,
             "known_worker_pids_absent":pids,"daemon_pid_absent":pid,"socket_absent":true,
             "scope":"fresh positive absence checked before Service::stop; manager automatic exit handling is not excluded"}));
-        self.finish_stopped(parent);
+        self.finish_stopped(parent)
     }
     async fn wait_daemon_cleanup(&self, status: &Value, parent: &Path, pids: &[u32]) {
         let mut paths = vec![
@@ -525,7 +525,9 @@ impl Running {
         }
         missing(&self.state.join("failure.json"));
     }
-    pub async fn finish(self) {
+    /// Stops the service, checks it cleaned up, and returns the test folder.
+    /// Dropping the result deletes the folder.
+    pub async fn finish(self) -> tempfile::TempDir {
         let status = self.status().await;
         self.save("final-status", status.clone());
         if status["python_test_report"]["cgroup_path"].is_string() {
@@ -543,9 +545,9 @@ impl Running {
         .unwrap()
         .unwrap();
         assert_eq!(response["ok"], true, "{response}");
-        self.finish_stopped(parent);
+        self.finish_stopped(parent)
     }
-    fn finish_stopped(mut self, parent: PathBuf) {
+    fn finish_stopped(mut self, parent: PathBuf) -> tempfile::TempDir {
         self.service.as_mut().unwrap().stop().unwrap();
         missing(&parent);
         for (path, expected) in &self.pins {
@@ -559,10 +561,6 @@ impl Running {
             json!({"owned_parent":parent,"fresh_positive_enoent":true}),
         );
         self.verified = true;
-        let evidence = self.root.take().unwrap().keep();
-        eprintln!(
-            "verified test report evidence retained: {}",
-            evidence.display()
-        );
+        self.root.take().unwrap()
     }
 }
