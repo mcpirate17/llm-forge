@@ -4,16 +4,15 @@
 //! Rust owns the expensive walks, normalization, hashing, and aggregation while
 //! CPython remains the parser of record. This is one coarse batch call.
 
-use pyo3::exceptions::{PyRuntimeError, PySyntaxError};
+use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyString};
 use sha1::{Digest, Sha1};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::fs;
-use std::path::PathBuf;
 
 use crate::python_ast::{
-    ast_children, ast_fields, descendants, is_ast, list_items, string_attr, type_name,
+    ast_children, ast_fields, descendants, is_ast, is_docstring, list_items, load_files,
+    parse_file, string_attr, type_name, unless_too_deep,
 };
 
 const STRUCTURE_CAP: usize = 6;
@@ -36,12 +35,6 @@ struct FileProfile {
     structure: BTreeSet<String>,
     schemas: BTreeSet<String>,
     literal_data_only: bool,
-}
-
-struct LoadedFile {
-    path: PathBuf,
-    relative: String,
-    source: String,
 }
 
 fn py_repr(value: &Bound<'_, PyAny>) -> PyResult<String> {
@@ -244,63 +237,76 @@ fn schema_features(nodes: &[Bound<'_, PyAny>]) -> PyResult<BTreeSet<String>> {
     Ok(output)
 }
 
-fn is_docstring(node: &Bound<'_, PyAny>) -> PyResult<bool> {
-    if type_name(node)? != "Expr" {
-        return Ok(false);
-    }
-    let value = node.getattr("value")?;
-    Ok(type_name(&value)? == "Constant" && value.getattr("value")?.is_instance_of::<PyString>())
+/// Names a function binds, split by whether renaming them everywhere is safe.
+#[derive(Default)]
+struct LocalNames {
+    bound: BTreeSet<String>,
+    /// Names the dump also spells out as written: imports, `global`, `except ... as`,
+    /// and anything used inside a lambda or nested definition. Hiding only their other
+    /// uses would make `import a, b; a()` and `import a, b; b()` look the same.
+    spelled: BTreeSet<String>,
 }
 
-fn collect_local_names(node: &Bound<'_, PyAny>, names: &mut BTreeSet<String>) -> PyResult<()> {
-    let kind = type_name(node)?;
-    match kind.as_str() {
-        "Name" => {
-            let context = type_name(&node.getattr("ctx")?)?;
-            if matches!(context.as_str(), "Store" | "Del") {
-                names.insert(string_attr(node, "id")?);
+impl LocalNames {
+    fn collect(&mut self, node: &Bound<'_, PyAny>) -> PyResult<()> {
+        match type_name(node)?.as_str() {
+            "Name" => {
+                if type_name(&node.getattr("ctx")?)? != "Load" {
+                    self.bound.insert(string_attr(node, "id")?);
+                }
             }
-            return Ok(());
-        }
-        "arg" => {
-            names.insert(string_attr(node, "arg")?);
-            return Ok(());
-        }
-        "FunctionDef" | "AsyncFunctionDef" | "ClassDef" => {
-            names.insert(string_attr(node, "name")?);
-            return Ok(());
-        }
-        "Lambda" => return Ok(()),
-        "Import" | "ImportFrom" => {
-            for alias in list_items(&node.getattr("names")?)? {
-                let bound = match optional_string_attr(&alias, "asname")? {
-                    Some(name) => name,
-                    None => string_attr(&alias, "name")?,
-                };
-                let root = if kind == "Import" {
-                    bound.split('.').next().unwrap_or_default()
-                } else {
-                    bound.as_str()
-                };
-                names.insert(root.to_owned());
+            "arg" => {
+                self.bound.insert(string_attr(node, "arg")?);
             }
-            return Ok(());
-        }
-        "ExceptHandler" => {
-            if let Some(name) = optional_string_attr(node, "name")? {
-                names.insert(name);
+            "FunctionDef" | "AsyncFunctionDef" | "ClassDef" => {
+                self.bound.insert(string_attr(node, "name")?);
+                return self.spell_out(node);
             }
-            for statement in list_items(&node.getattr("body")?)? {
-                collect_local_names(&statement, names)?;
+            "Lambda" => return self.spell_out(node),
+            "Import" | "ImportFrom" => {
+                for alias in list_items(&node.getattr("names")?)? {
+                    let name = match optional_string_attr(&alias, "asname")? {
+                        Some(name) => name,
+                        None => string_attr(&alias, "name")?,
+                    };
+                    self.write_out(name.split('.').next().unwrap_or_default());
+                }
             }
-            return Ok(());
+            "Global" | "Nonlocal" => {
+                self.spelled
+                    .extend(node.getattr("names")?.extract::<Vec<String>>()?);
+            }
+            "ExceptHandler" => {
+                if let Some(name) = optional_string_attr(node, "name")? {
+                    self.write_out(&name);
+                }
+            }
+            _ => {}
         }
-        _ => {}
+        for child in ast_children(node)? {
+            self.collect(&child)?;
+        }
+        Ok(())
     }
-    for child in ast_children(node)? {
-        collect_local_names(&child, names)?;
+
+    /// A bound name that the dump spells out where it is bound.
+    fn write_out(&mut self, name: &str) {
+        self.bound.insert(name.to_owned());
+        self.spelled.insert(name.to_owned());
     }
-    Ok(())
+
+    fn spell_out(&mut self, scope: &Bound<'_, PyAny>) -> PyResult<()> {
+        for node in descendants(scope)? {
+            let field = match type_name(&node)?.as_str() {
+                "Name" => "id",
+                "arg" => "arg",
+                "FunctionDef" | "AsyncFunctionDef" | "ClassDef" if !node.is(scope) => "name",
+                _ => continue,
+            };
+            self.spelled.insert(string_attr(&node, field)?);
+        }
+        Ok(())
+    }
 }
 
 struct MethodDump {
@@ -315,12 +321,12 @@ impl MethodDump {
         format!("_v{index}")
     }
 
-    fn dump_value(&mut self, value: &Bound<'_, PyAny>, normalize: bool) -> PyResult<String> {
+    fn dump_value(&mut self, value: &Bound<'_, PyAny>) -> PyResult<String> {
         if is_ast(value)? {
-            return self.dump(value, normalize);
+            return self.dump(value);
         }
         if value.cast::<PyList>().is_ok() {
-            return self.dump_list(value, normalize, false);
+            return self.dump_list(value, false);
         }
         py_repr(value)
     }
@@ -328,7 +334,6 @@ impl MethodDump {
     fn dump_list(
         &mut self,
         value: &Bound<'_, PyAny>,
-        normalize: bool,
         strip_first_docstring: bool,
     ) -> PyResult<String> {
         let mut items = list_items(value)?;
@@ -341,18 +346,17 @@ impl MethodDump {
         }
         let dumped = items
             .into_iter()
-            .map(|item| self.dump_value(&item, normalize))
+            .map(|item| self.dump_value(&item))
             .collect::<PyResult<Vec<_>>>()?;
         Ok(format!("[{}]", dumped.join(", ")))
     }
 
-    fn dump(&mut self, node: &Bound<'_, PyAny>, normalize: bool) -> PyResult<String> {
+    fn dump(&mut self, node: &Bound<'_, PyAny>) -> PyResult<String> {
         let kind = type_name(node)?;
         let nested_scope = matches!(
             kind.as_str(),
             "FunctionDef" | "AsyncFunctionDef" | "ClassDef"
         );
-        let lambda = kind == "Lambda";
         let mut fields = Vec::new();
         let mut keywords = false;
         for (field, value) in ast_fields(node)? {
@@ -360,12 +364,12 @@ impl MethodDump {
                 keywords = true;
                 continue;
             }
-            let active = normalize && !lambda;
-            let normalizes_identifier = active
-                && ((matches!(kind.as_str(), "Name" | "arg")
-                    && matches!(field.as_str(), "id" | "arg"))
-                    || (nested_scope && field == "name"));
-            let dumped = if normalizes_identifier {
+            let names_something = match kind.as_str() {
+                "Name" => field == "id",
+                "arg" => field == "arg",
+                _ => nested_scope && field == "name",
+            };
+            let dumped = if names_something {
                 let raw: String = value.extract()?;
                 if self.locals.contains(&raw) {
                     repr_string(value.py(), &self.placeholder(raw))?
@@ -373,13 +377,9 @@ impl MethodDump {
                     py_repr(&value)?
                 }
             } else if value.cast::<PyList>().is_ok() {
-                self.dump_list(
-                    &value,
-                    active && !nested_scope,
-                    field == "body" && nested_scope,
-                )?
+                self.dump_list(&value, field == "body" && nested_scope)?
             } else {
-                self.dump_value(&value, active && !nested_scope)?
+                self.dump_value(&value)?
             };
             fields.push(if keywords {
                 format!("{field}={dumped}")
@@ -394,32 +394,35 @@ impl MethodDump {
 fn method_canonical(node: &Bound<'_, PyAny>) -> PyResult<String> {
     let args = node.getattr("args")?;
     let body = node.getattr("body")?;
-    let mut locals = BTreeSet::new();
+    let mut names = LocalNames::default();
     for field in ["posonlyargs", "args", "kwonlyargs"] {
         for arg in list_items(&args.getattr(field)?)? {
-            collect_local_names(&arg, &mut locals)?;
+            names.collect(&arg)?;
         }
     }
     for field in ["vararg", "kwarg"] {
         let arg = args.getattr(field)?;
         if !arg.is_none() {
-            collect_local_names(&arg, &mut locals)?;
+            names.collect(&arg)?;
         }
     }
     for statement in list_items(&body)? {
-        collect_local_names(&statement, &mut locals)?;
+        names.collect(&statement)?;
+    }
+    let returns = node.getattr("returns")?;
+    if !returns.is_none() {
+        names.spell_out(&returns)?;
     }
     let mut dumper = MethodDump {
-        locals,
+        locals: &names.bound - &names.spelled,
         placeholders: BTreeMap::new(),
     };
-    let args_dump = dumper.dump(&args, true)?;
-    let body_dump = dumper.dump_list(&body, true, true)?;
-    let returns = node.getattr("returns")?;
+    let args_dump = dumper.dump(&args)?;
+    let body_dump = dumper.dump_list(&body, true)?;
     let return_dump = if returns.is_none() {
         String::new()
     } else {
-        dumper.dump(&returns, false)?
+        dumper.dump(&returns)?
     };
     Ok(format!(
         "{}|{args_dump}|Module({body_dump}, [])|{return_dump}",
@@ -562,11 +565,12 @@ fn semantic_features(
     bindings: &BTreeMap<String, BTreeSet<String>>,
 ) -> PyResult<BTreeMap<String, BTreeSet<String>>> {
     let mut evidence: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let mut locals = BTreeSet::new();
-    collect_local_names(&node.getattr("args")?, &mut locals)?;
+    let mut names = LocalNames::default();
+    names.collect(&node.getattr("args")?)?;
     for statement in list_items(&node.getattr("body")?)? {
-        collect_local_names(&statement, &mut locals)?;
+        names.collect(&statement)?;
     }
+    let mut locals = names.bound;
     let nodes = descendants(node)?;
     for item in &nodes {
         if matches!(type_name(item)?.as_str(), "Global" | "Nonlocal") {
@@ -1006,35 +1010,6 @@ fn registration_candidate<'py>(
     Ok(Some(output))
 }
 
-fn load_files(paths: Vec<String>, repo: String) -> Result<(Vec<LoadedFile>, usize), String> {
-    let repo = PathBuf::from(repo);
-    let mut loaded = Vec::with_capacity(paths.len());
-    let mut unreadable = 0;
-    for raw_path in paths {
-        let path = PathBuf::from(raw_path);
-        let relative = path
-            .strip_prefix(&repo)
-            .map_err(|_| {
-                format!(
-                    "profile path {} is outside repository {}",
-                    path.display(),
-                    repo.display()
-                )
-            })?
-            .to_string_lossy()
-            .replace('\\', "/");
-        match fs::read(&path) {
-            Ok(bytes) => loaded.push(LoadedFile {
-                path,
-                relative,
-                source: String::from_utf8_lossy(&bytes).into_owned(),
-            }),
-            Err(_) => unreadable += 1,
-        }
-    }
-    Ok((loaded, unreadable))
-}
-
 fn profile_to_dict<'py>(py: Python<'py>, profile: FileProfile) -> PyResult<Bound<'py, PyDict>> {
     let output = PyDict::new(py);
     output.set_item("file", profile.file)?;
@@ -1070,48 +1045,32 @@ pub(crate) fn audit_file_family_profiles(
     let ast = py.import("ast")?;
     let output = PyList::empty(py);
     for file in files {
-        let tree = match ast.call_method1("parse", (&file.source, file.path.to_string_lossy())) {
-            Ok(tree) => tree,
-            Err(error) if error.is_instance_of::<PySyntaxError>(py) => {
-                unparsable += 1;
-                continue;
-            }
-            Err(error) => return Err(error),
+        let Some(tree) = parse_file(&ast, &file)? else {
+            unparsable += 1;
+            continue;
         };
-        let relative = file.relative;
-        if let Some(candidates) = registration_candidates {
-            if let Some(candidate) = registration_candidate(&tree, &relative)? {
-                candidates.append(candidate)?;
-            }
+        let relative = &file.relative;
+        // The profile walk comes first because it is what checks the nesting depth.
+        let extracted = profile_ast(&tree, relative.clone(), &file.source).and_then(|profile| {
+            let candidate = match registration_candidates {
+                Some(_) => registration_candidate(&tree, relative)?,
+                None => None,
+            };
+            Ok((candidate, profile))
+        });
+        let Some((candidate, profile)) = unless_too_deep(py, extracted, "profile", relative)?
+        else {
+            unparsable += 1;
+            continue;
+        };
+        if let (Some(candidates), Some(candidate)) = (registration_candidates, candidate) {
+            candidates.append(candidate)?;
         }
-        let profile = profile_ast(&tree, relative.clone(), &file.source).map_err(|error| {
-            PyRuntimeError::new_err(format!(
-                "native profile extraction failed for {relative}: {error}"
-            ))
-        })?;
         output.append(profile_to_dict(py, profile)?)?;
     }
     Ok((output.unbind(), unparsable))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn normalized_dump_matches_python_spelling() {
-        Python::initialize();
-        Python::attach(|py| {
-            let ast = py.import("ast").unwrap();
-            let tree = ast
-                .call_method1("parse", ("value = call(name, enabled=True)\n",))
-                .unwrap();
-            let mut body = list_items(&tree.getattr("body").unwrap()).unwrap();
-            let actual = dump_shape(&body.remove(0)).unwrap();
-            assert_eq!(
-                actual,
-                "Assign([Name('_name', Store())], Call(Name('_name', Load()), [Name('_name', Load())], [keyword('enabled', Constant('<const:bool>'))]))"
-            );
-        });
-    }
-}
+#[path = "file_profiles_tests.rs"]
+mod tests;

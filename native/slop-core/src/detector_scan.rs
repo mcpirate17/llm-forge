@@ -1,5 +1,6 @@
 //! Native Python guardrails. Ruff parses source; no CPython AST or runtime is used.
-use crate::style_scan::Finding;
+use crate::findings::Finding;
+use crate::source::{check_bounds, MAX_SOURCE_BYTES};
 use ruff_python_ast as ast;
 use ruff_python_ast::visitor::source_order::{
     walk_except_handler, walk_expr, walk_stmt, SourceOrderVisitor,
@@ -11,7 +12,6 @@ use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
-pub const MAX_SOURCE_BYTES: usize = 1024 * 1024;
 const ALLOW_FALLBACK: &str = "guardrail: allow-fallback";
 
 #[derive(Debug, Serialize)]
@@ -47,18 +47,14 @@ pub fn read_source(path: &Path) -> Result<String, String> {
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
             .open(path)?;
-        let meta = file.metadata()?;
-        if !meta.is_file() || meta.len() > MAX_SOURCE_BYTES as u64 {
-            return Err(std::io::Error::other(
-                "source must be a regular file <= 1 MiB",
-            ));
+        if !file.metadata()?.is_file() {
+            return Err(std::io::Error::other("source must be a regular file"));
         }
         let mut source = String::new();
+        // One byte over the limit is enough to know the file is too big.
         file.take(MAX_SOURCE_BYTES as u64 + 1)
             .read_to_string(&mut source)?;
-        if source.len() > MAX_SOURCE_BYTES || source.contains('\0') {
-            return Err(std::io::Error::other("source exceeds size/NUL bound"));
-        }
+        check_bounds(&source).map_err(std::io::Error::other)?;
         Ok(source)
     };
     read().map_err(|e| format!("detector cannot read {}: {e}", path.display()))
@@ -67,8 +63,8 @@ pub fn read_source(path: &Path) -> Result<String, String> {
 fn line_starts(source: &str) -> Vec<usize> {
     let bytes = source.as_bytes();
     let mut starts = vec![0];
-    starts.extend(bytes.iter().enumerate().filter_map(|(i, &b)| {
-        (b == b'\n' || (b == b'\r' && bytes.get(i + 1) != Some(&b'\n'))).then_some(i + 1)
+    starts.extend(bytes.iter().zip(1..).filter_map(|(&b, next)| {
+        (b == b'\n' || (b == b'\r' && bytes.get(next) != Some(&b'\n'))).then_some(next)
     }));
     starts
 }
@@ -119,16 +115,17 @@ impl<'a> SourceOrderVisitor<'a> for BodyFacts {
     }
 }
 
+/// A statement that handles nothing. `...` and other bare literals do as little as `pass`.
 fn control(statement: &ast::Stmt) -> bool {
-    matches!(
-        statement,
-        ast::Stmt::Pass(_) | ast::Stmt::Break(_) | ast::Stmt::Continue(_)
-    )
+    match statement {
+        ast::Stmt::Pass(_) | ast::Stmt::Break(_) | ast::Stmt::Continue(_) => true,
+        ast::Stmt::Expr(bare) => bare.value.is_literal_expr(),
+        _ => false,
+    }
 }
 
 fn exception_text(expression: &ast::Expr, source: &str) -> String {
     match expression {
-        ast::Expr::Name(name) => name.id.to_string(),
         ast::Expr::Attribute(value) => {
             format!("{}.{}", exception_text(&value.value, source), value.attr)
         }
@@ -220,9 +217,6 @@ impl<'a> SourceOrderVisitor<'a> for Facts<'_> {
 }
 
 fn facts<'a>(relative: &'a str, source: &'a str) -> Result<Facts<'a>, String> {
-    if source.len() > MAX_SOURCE_BYTES || source.contains('\0') {
-        return Err("detector source exceeds size/NUL bound".to_owned());
-    }
     let module = ruff_python_parser::parse_module(source)
         .map_err(|e| format!("{relative}: invalid Python: {e}"))?;
     Ok(facts_from_ast(relative, source, module.syntax()))
@@ -244,9 +238,7 @@ fn facts_from_ast<'a>(relative: &'a str, source: &'a str, module: &ast::ModModul
 
 /// Audit syntax failures are explicit coverage gaps; file-level findings remain available.
 pub fn inspect(relative: &str, source: &str, policy: &Policy<'_>) -> Result<Scan, String> {
-    if source.len() > MAX_SOURCE_BYTES || source.contains('\0') {
-        return Err("detector source exceeds size/NUL bound".to_owned());
-    }
+    check_bounds(source)?;
     let mut result = Scan::default();
     let lines = source_lines(source);
     if lines.len() > policy.god_file_lines
@@ -289,8 +281,8 @@ pub fn inspect(relative: &str, source: &str, policy: &Policy<'_>) -> Result<Scan
 
 /// Strict gate scan. A documented waiver covers the handler's own lines only.
 pub fn scan_source(relative: &str, source: &str) -> Result<Vec<Finding>, String> {
-    let facts = facts(relative, source)?;
-    Ok(finding_rows(facts))
+    check_bounds(source)?;
+    Ok(finding_rows(facts(relative, source)?))
 }
 
 pub fn scan_parsed(relative: &str, parsed: &crate::source::PythonSource<'_>) -> Vec<Finding> {
@@ -315,20 +307,31 @@ fn finding_rows(facts: Facts<'_>) -> Vec<Finding> {
     rows
 }
 
-pub fn scan_paths(paths: &[String]) -> Result<Vec<Finding>, String> {
+/// Read each path in turn, within the limits on file count and total size.
+fn each_source(
+    paths: &[String],
+    mut visit: impl FnMut(usize, &str) -> Result<(), String>,
+) -> Result<(), String> {
     if paths.len() > 256 {
         return Err("detector accepts at most 256 files".to_owned());
     }
-    let mut rows = Vec::new();
-    let mut bytes = 0;
-    for path in paths {
+    let mut budget = 16 * MAX_SOURCE_BYTES;
+    for (index, path) in paths.iter().enumerate() {
         let source = read_source(Path::new(path))?;
-        bytes += source.len();
-        if bytes > 16 * MAX_SOURCE_BYTES {
-            return Err("detector exceeds 16 MiB input budget".to_owned());
-        }
-        rows.extend(scan_source(&path.replace('\\', "/"), &source)?);
+        budget = budget
+            .checked_sub(source.len())
+            .ok_or("detector exceeds 16 MiB input budget")?;
+        visit(index, &source)?;
     }
+    Ok(())
+}
+
+pub fn scan_paths(paths: &[String]) -> Result<Vec<Finding>, String> {
+    let mut rows = Vec::new();
+    each_source(paths, |index, source| {
+        rows.extend(scan_source(&paths[index].replace('\\', "/"), source)?);
+        Ok(())
+    })?;
     rows.sort();
     Ok(rows)
 }

@@ -69,8 +69,9 @@ fn decimal_round(value: f64, digits: i32) -> f64 {
 }
 
 fn jaccard(left: &HashSet<String>, right: &HashSet<String>) -> Option<f64> {
-    let union = left.len() + right.len() - left.intersection(right).count();
-    (union != 0).then(|| left.intersection(right).count() as f64 / union as f64)
+    let shared = left.intersection(right).count();
+    let union = left.len() + right.len() - shared;
+    (union != 0).then(|| shared as f64 / union as f64)
 }
 
 fn jaccard_upper_bound(left: &HashSet<String>, right: &HashSet<String>) -> Option<f64> {
@@ -164,8 +165,9 @@ pub fn exact_pairs(
             {
                 continue;
             }
+            // Rounded like compare()'s score, or a pair exactly at the threshold is lost.
             if safe_bound(&profiles[left], &profiles[right])
-                .is_some_and(|bound| bound >= min_similarity)
+                .is_some_and(|bound| decimal_round(bound, 4) >= min_similarity)
             {
                 pairs.push((left, right));
             }
@@ -220,8 +222,11 @@ pub fn lsh_pairs(
     if feature_hashes.iter().any(Vec::is_empty) {
         return Err("min() arg is an empty sequence");
     }
-    if band_size < 0 {
+    if band_size < 0 || feature_hashes.is_empty() {
         return Ok(Vec::new());
+    }
+    if band_size == 0 {
+        return Err("band_size must not be zero");
     }
 
     let permutations = permutations as usize;
@@ -229,10 +234,10 @@ pub fn lsh_pairs(
     let mut buckets: HashMap<(usize, Vec<u64>), Vec<usize>> = HashMap::new();
     for (profile_index, values) in feature_hashes.iter().enumerate() {
         let signature = minhash_signature(values, permutations);
-        for start in (0..permutations).step_by(band_size) {
-            let band = start / band_size;
+        // The last band is short when band_size does not divide permutations.
+        for (band, rows) in signature.chunks(band_size).enumerate() {
             buckets
-                .entry((band, signature[start..start + band_size].to_vec()))
+                .entry((band, rows.to_vec()))
                 .or_default()
                 .push(profile_index);
         }
@@ -293,9 +298,9 @@ pub fn build_groups(
             .then_with(|| right.3.partial_cmp(&left.3).unwrap_or(Ordering::Equal))
     });
 
-    let mut groups: Vec<Option<HashSet<usize>>> = (0..profiles.len())
-        .map(|index| Some(HashSet::from([index])))
-        .collect();
+    // Ordered members, so the early exit below compares the same pairs every run.
+    let mut groups: Vec<Option<Vec<usize>>> =
+        (0..profiles.len()).map(|index| Some(vec![index])).collect();
     let mut owner: Vec<usize> = (0..profiles.len()).collect();
     for (left, right, _, _) in edges {
         let left_owner = owner[left];
@@ -333,11 +338,10 @@ pub fn build_groups(
     }
 
     let mut results = Vec::new();
-    for group in groups.into_iter().flatten() {
-        if group.len() < 2 {
+    for mut members in groups.into_iter().flatten() {
+        if members.len() < 2 {
             continue;
         }
-        let mut members: Vec<usize> = group.into_iter().collect();
         members.sort_unstable();
         let mut similarities = Vec::new();
         for left_pos in 0..members.len() {
@@ -470,5 +474,140 @@ mod tests {
         assert!(tighter);
         let empty = profile(std::array::from_fn(|_| HashSet::new()));
         assert_eq!(abstraction_upper_bound(&empty, &empty), None);
+    }
+
+    /// Only the structure set is filled, so the score is that set's Jaccard index.
+    fn structure(range: std::ops::RangeInclusive<usize>) -> Profile {
+        let mut sets = std::array::from_fn(|_| HashSet::new());
+        sets[0] = range.map(|slot| slot.to_string()).collect();
+        profile(sets)
+    }
+
+    #[test]
+    fn compare_weighs_components_and_reports_containment() {
+        let mut left = std::array::from_fn(|_| HashSet::new());
+        let mut right = left.clone();
+        left[0] = ["a", "b", "c"].map(String::from).into();
+        right[0] = ["b", "c", "d", "e"].map(String::from).into();
+        left[1] = ["f"].map(String::from).into();
+        right[1] = ["f"].map(String::from).into();
+        let found = compare(&profile(left), &profile(right));
+        // structure 2/5 at weight .35, api 1/1 at weight .20
+        assert_eq!(found.score, 0.6182);
+        assert_eq!(found.containment, 0.75);
+        assert_eq!(found.shared_features, 3);
+        assert_eq!(
+            found.components,
+            vec![("structure".into(), 0.4), ("api".into(), 1.0)]
+        );
+        let empty = structure(std::ops::RangeInclusive::new(1, 0));
+        let nothing = compare(&empty, &empty);
+        assert_eq!((nothing.score, nothing.containment), (0.0, 0.0));
+    }
+
+    #[test]
+    fn exact_pairs_keeps_only_pairs_that_could_reach_the_threshold() {
+        let profiles = [structure(1..=10), structure(1..=8), structure(1..=4)];
+        assert_eq!(exact_pairs(&profiles, 0.8, 1), (vec![(0, 1)], 3));
+        assert_eq!(exact_pairs(&profiles, 0.5, 4).0, vec![(0, 1), (1, 2)]);
+        assert_eq!(exact_pairs(&profiles, 0.5, 5).0, vec![(0, 1)]);
+    }
+
+    #[test]
+    fn minhash_matches_an_independent_calculation() {
+        assert_eq!(
+            minhash_signature(&[3, 1 << 40, u64::MAX], 3),
+            vec![1044054661681805188, 3317840248387156, 197727151863243183]
+        );
+    }
+
+    #[test]
+    fn lsh_pairs_joins_equal_features_and_drops_crowded_buckets() {
+        let pairs = |hashes, bands| lsh_pairs(hashes, 8, bands).unwrap();
+        assert_eq!(
+            pairs(vec![vec![1, 2], vec![900, 901], vec![1, 2]], 2),
+            vec![(0, 2)]
+        );
+        // Sharing one of two features agrees on some bands but not on all eight rows.
+        assert_eq!(pairs(vec![vec![1, 2], vec![1, 3]], 1), vec![(0, 1)]);
+        assert!(pairs(vec![vec![1, 2], vec![1, 3]], 8).is_empty());
+        assert_eq!(pairs(vec![vec![7]; 80], 2).len(), 80 * 79 / 2);
+        assert!(pairs(vec![vec![7]; 81], 2).is_empty());
+    }
+
+    #[test]
+    fn lsh_pairs_handles_every_parameter_sign() {
+        let two = || vec![vec![1], vec![2]];
+        assert_eq!(lsh_pairs(two(), -1, -1), Ok(vec![(0, 1)]));
+        assert_eq!(
+            lsh_pairs(vec![vec![1], vec![2], vec![3]], -1, -1),
+            Ok(vec![(0, 1), (0, 2), (1, 2)])
+        );
+        assert_eq!(lsh_pairs(vec![vec![1]; 81], -1, -1), Ok(vec![]));
+        assert_eq!(lsh_pairs(two(), -1, 1), Ok(vec![]));
+        assert_eq!(lsh_pairs(two(), 0, -1), Ok(vec![]));
+        assert_eq!(lsh_pairs(two(), 4, -1), Ok(vec![]));
+        assert!(lsh_pairs(vec![vec![1], vec![]], 4, 2).is_err());
+    }
+
+    #[test]
+    fn lsh_pairs_accepts_a_band_size_that_does_not_divide_the_permutations() {
+        assert_eq!(lsh_pairs(vec![vec![1], vec![1]], 5, 2), Ok(vec![(0, 1)]));
+    }
+
+    #[test]
+    fn lsh_pairs_reports_a_zero_band_size() {
+        assert!(lsh_pairs(vec![vec![1], vec![1]], 4, 0).is_err());
+    }
+
+    #[test]
+    fn a_family_needs_every_pair_to_match_not_just_a_chain() {
+        // 0~1 and 1~2 score .8333; 0~2 scores .6667.
+        let profiles = [structure(1..=10), structure(1..=12), structure(3..=12)];
+        let chain = vec![(0, 1), (1, 2)];
+        let (strict, compared) = build_groups(&profiles, chain.clone(), 0.8, 1, 9);
+        assert_eq!(strict, vec![(vec![0, 1], vec![(0.8333, 1.0, 10)])]);
+        assert_eq!(compared, 3);
+        let (loose, _) = build_groups(&profiles, chain.clone(), 0.6, 1, 9);
+        assert_eq!(loose.len(), 1);
+        assert_eq!(loose[0].0, vec![0, 1, 2]);
+        assert_eq!(loose[0].1.len(), 3);
+        // The size limit, the score and the shared-feature floor are all inclusive.
+        assert_eq!(build_groups(&profiles, chain.clone(), 0.6, 1, 3).0, loose);
+        assert_eq!(
+            build_groups(&profiles, chain.clone(), 0.6, 1, 2).0[0].0,
+            vec![0, 1]
+        );
+        assert_eq!(
+            build_groups(&profiles, chain.clone(), 0.8333, 10, 9).0,
+            strict
+        );
+        assert!(build_groups(&profiles, chain.clone(), 0.8334, 1, 9)
+            .0
+            .is_empty());
+        assert!(build_groups(&profiles, chain, 0.8, 11, 9).0.is_empty());
+    }
+
+    #[test]
+    fn the_best_match_is_joined_first() {
+        // 1~2 (.9167) must win over 0~1 (.8333) although it is listed second.
+        let profiles = [structure(1..=10), structure(1..=12), structure(2..=12)];
+        let (groups, _) = build_groups(&profiles, vec![(0, 1), (1, 2)], 0.8, 1, 9);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].0, vec![1, 2]);
+    }
+
+    #[test]
+    fn the_comparison_count_is_the_same_on_every_run() {
+        let profiles = [
+            structure(1..=10),
+            structure(1..=12),
+            structure(3..=12),
+            structure(2..=12),
+        ];
+        let counts: BTreeSet<usize> = (0..64)
+            .map(|_| build_groups(&profiles, vec![(0, 1), (2, 3), (1, 2)], 0.8, 1, 9).1)
+            .collect();
+        assert_eq!(counts.len(), 1, "counts varied between runs: {counts:?}");
     }
 }

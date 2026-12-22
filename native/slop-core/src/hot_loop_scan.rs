@@ -13,21 +13,15 @@
 //! loop line or the line above it.
 
 use std::collections::BTreeSet;
-#[cfg(feature = "python")]
-use std::fs;
-#[cfg(feature = "python")]
-use std::path::PathBuf;
 
-#[cfg(feature = "python")]
-use pyo3::exceptions::PyValueError;
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
-#[cfg(feature = "python")]
-use pyo3::types::{PyDict, PyList};
 use tree_sitter::Node;
 
-use crate::engine::named;
-use crate::style_scan::Finding;
+use crate::engine::{descendants, named};
+#[cfg(feature = "python")]
+use crate::findings::scan_files;
+use crate::findings::Finding;
 
 const RULE: &str = "perf/python-tensor-loop";
 const ALLOW: &str = "guardrail: allow-python-loop";
@@ -80,8 +74,10 @@ impl<'a> Scan<'a> {
     }
 
     fn waived(&self, line: usize) -> bool {
-        let at = |n: usize| n >= 1 && self.lines.get(n - 1).is_some_and(|l| l.contains(ALLOW));
-        at(line) || at(line.saturating_sub(1))
+        // The loop's own line and the one above it.
+        self.lines[line.saturating_sub(2)..line]
+            .iter()
+            .any(|text| text.contains(ALLOW))
     }
 
     fn report(&mut self, node: Node, why: &str) {
@@ -154,15 +150,14 @@ impl<'a> Scan<'a> {
 
     /// Names bound to an array anywhere in this scope, nested scopes excluded.
     fn array_names(&self, scope: Node, names: &mut BTreeSet<String>) {
-        let mut stack = named(scope);
-        while let Some(node) = stack.pop() {
+        let mut nodes = descendants(scope);
+        nodes.next();
+        while let Some(node) = nodes.next() {
             if SCOPE_KINDS.contains(&node.kind()) {
-                continue;
-            }
-            if node.kind() == "assignment" {
+                nodes.skip_children();
+            } else if node.kind() == "assignment" {
                 self.bind_assignment(node, names);
             }
-            stack.extend(named(node));
         }
     }
 
@@ -204,8 +199,7 @@ impl<'a> Scan<'a> {
     /// `len(array)`, `x.shape`, `x.size(..)` or `x.numel()` anywhere inside `node`.
     /// `len` of a name this scan cannot show to be an array is a list or a string.
     fn sizes_an_array(&self, node: Node, arrays: &BTreeSet<String>) -> bool {
-        let mut stack = vec![node];
-        while let Some(n) = stack.pop() {
+        for n in descendants(node) {
             match n.kind() {
                 "call" => {
                     let callee = n.child_by_field_name("function");
@@ -230,15 +224,13 @@ impl<'a> Scan<'a> {
                 }
                 _ => {}
             }
-            stack.extend(named(n));
         }
         false
     }
 
     /// The loop is sized by an array: `range(len(x))`, `range(x.shape[0])`, ...
     fn ranges_over_size(&self, iterable: Node, arrays: &BTreeSet<String>) -> bool {
-        let mut stack = vec![iterable];
-        while let Some(n) = stack.pop() {
+        for n in descendants(iterable) {
             if n.kind() == "call" {
                 let callee = n.child_by_field_name("function").map(|c| self.text(c));
                 if matches!(callee, Some("range" | "np.arange" | "torch.arange"))
@@ -248,7 +240,6 @@ impl<'a> Scan<'a> {
                     return true;
                 }
             }
-            stack.extend(named(n));
         }
         false
     }
@@ -318,14 +309,7 @@ impl<'a> Scan<'a> {
     }
 
     fn mentions(&self, node: Node, names: &BTreeSet<String>) -> bool {
-        let mut stack = vec![node];
-        while let Some(n) = stack.pop() {
-            if n.kind() == "identifier" && names.contains(self.text(n)) {
-                return true;
-            }
-            stack.extend(named(n));
-        }
-        false
+        descendants(node).any(|n| n.kind() == "identifier" && names.contains(self.text(n)))
     }
 
     fn steps_in_chunks(&self, iterable: Node) -> bool {
@@ -405,23 +389,29 @@ impl<'a> Scan<'a> {
         }
     }
 
-    fn visit(&mut self, node: Node, arrays: &BTreeSet<String>) {
-        let scope = if node.kind() == "function_definition" {
-            let mut scope = arrays.clone();
-            self.array_params(node, &mut scope);
-            if let Some(body) = node.child_by_field_name("body") {
-                self.array_names(body, &mut scope);
+    /// Judge every loop under `root` against the array names its function can see.
+    fn visit(&mut self, root: Node, module_arrays: &BTreeSet<String>) {
+        // The functions enclosing the current node, each with its depth and names.
+        let mut scopes: Vec<(usize, BTreeSet<String>)> = Vec::new();
+        let mut nodes = descendants(root);
+        while let Some(node) = nodes.next() {
+            while scopes
+                .last()
+                .is_some_and(|(depth, _)| *depth >= nodes.depth())
+            {
+                scopes.pop();
             }
-            Some(scope)
-        } else {
-            None
-        };
-        let arrays = scope.as_ref().unwrap_or(arrays);
-        if LOOP_KINDS.contains(&node.kind()) {
-            self.judge(node, arrays);
-        }
-        for child in named(node) {
-            self.visit(child, arrays);
+            let arrays = scopes.last().map_or(module_arrays, |(_, names)| names);
+            if node.kind() == "function_definition" {
+                let mut scope = arrays.clone();
+                self.array_params(node, &mut scope);
+                if let Some(body) = node.child_by_field_name("body") {
+                    self.array_names(body, &mut scope);
+                }
+                scopes.push((nodes.depth(), scope));
+            } else if LOOP_KINDS.contains(&node.kind()) {
+                self.judge(node, arrays);
+            }
         }
     }
 }
@@ -475,51 +465,16 @@ pub fn in_hot_path(path: &str, folders: &[String]) -> bool {
 #[pyfunction]
 #[pyo3(signature = (paths, hot_paths, repo=None))]
 pub fn hot_loop_scan_files(
-    py: Python<'_>,
     paths: Vec<String>,
     hot_paths: Vec<String>,
     repo: Option<String>,
-) -> PyResult<Py<PyList>> {
-    let root = repo.map(PathBuf::from);
-    let mut findings = Vec::new();
-    for raw in paths {
-        let path = PathBuf::from(&raw);
-        let relative = match root.as_ref() {
-            Some(root) => path
-                .strip_prefix(root)
-                .map_err(|_| {
-                    PyValueError::new_err(format!(
-                        "hot loop scan path {} is outside repository {}",
-                        path.display(),
-                        root.display()
-                    ))
-                })?
-                .to_string_lossy()
-                .replace('\\', "/"),
-            None => path.to_string_lossy().replace('\\', "/"),
-        };
-        if !in_hot_path(&relative, &hot_paths) {
-            continue;
-        }
-        let bytes = fs::read(&path).map_err(|error| {
-            PyValueError::new_err(format!(
-                "hot loop scan cannot read {}: {error}",
-                path.display()
-            ))
-        })?;
-        let text = String::from_utf8_lossy(&bytes).into_owned();
-        findings.extend(scan_source(&relative, &text).map_err(PyValueError::new_err)?);
-    }
-    findings.sort();
-
-    let out = PyList::empty(py);
-    for finding in findings {
-        let row = PyDict::new(py);
-        row.set_item("path", finding.path)?;
-        row.set_item("line", finding.line)?;
-        row.set_item("rule", finding.rule)?;
-        row.set_item("message", finding.message)?;
-        out.append(row)?;
-    }
-    Ok(out.unbind())
+) -> PyResult<Vec<Finding>> {
+    let wanted = |path: &str| in_hot_path(path, &hot_paths);
+    scan_files(
+        "hot loop scan",
+        &paths,
+        repo.as_deref(),
+        wanted,
+        scan_source,
+    )
 }

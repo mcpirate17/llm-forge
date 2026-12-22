@@ -64,7 +64,6 @@ fn native_detector_scan_matches_guardrail_boundaries_and_exemptions() {
         "oversized.rs",
         "exempt.ts",
         "broken.py",
-        "missing.py",
     ];
     let paths: Vec<_> = names.iter().map(|name| case.root().join(name)).collect();
     fs::write(&paths[0], long_function("ordinary", false)).unwrap();
@@ -108,7 +107,7 @@ fn native_detector_scan_matches_guardrail_boundaries_and_exemptions() {
 fn native_detector_scan_matches_exception_handler_semantics() {
     let case = Case::new();
     let source = case.root().join("fallbacks.py");
-    fs::write(&source, b"def probe(value):\n    try:\n        return value()\n    except:\n        pass\n    try:\n        return value()\n    except Exception:\n        return None\n    try:\n        return value()\n    except (ValueError, Exception):\n        result = None\n    try:\n        return value()\n    except ValueError:\n        pass\n    try:\n        return value()\n    except Exception:\n        logger.exception('visible')\n    try:\n        return value()\n    except BaseException:\n        raise\n# invalid byte is replaced during decoding: \xff\n").unwrap();
+    fs::write(&source, b"def probe(value):\n    try:\n        return value()\n    except:\n        pass\n    try:\n        return value()\n    except Exception:\n        return None\n    try:\n        return value()\n    except (ValueError, Exception):\n        result = None\n    try:\n        return value()\n    except ValueError:\n        pass\n    try:\n        return value()\n    except Exception:\n        logger.exception('visible')\n    try:\n        return value()\n    except BaseException:\n        raise\n").unwrap();
     Python::attach(|py| {
         let expected = reference_scan(py, &[source.as_path()], case.root());
         let actual = native_scan(py, &[source.as_path()], case.root());
@@ -134,6 +133,26 @@ fn native_detector_scan_matches_exception_handler_semantics() {
         assert!(severity
             .eq(PyList::new(py, ["critical", "medium", "medium", "medium"]).unwrap())
             .unwrap());
+    });
+}
+
+#[test]
+fn audit_refuses_a_file_it_cannot_read() {
+    let case = Case::new();
+    allowlist(case.root(), &[]);
+    let missing = case.root().join("missing.py");
+    let garbled = case.root().join("garbled.py");
+    fs::write(&garbled, b"# not UTF-8: \xff\n").unwrap();
+    Python::attach(|py| {
+        let class = py
+            .import("builtins")
+            .unwrap()
+            .getattr("ValueError")
+            .unwrap();
+        for unreadable in [missing, garbled] {
+            let error = detector_scan(py, &[unreadable.as_path()], case.root()).unwrap_err();
+            assert_error(py, error, &class, "detector cannot read");
+        }
     });
 }
 

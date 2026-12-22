@@ -67,6 +67,37 @@ fn native_normalizer_matches_cpython_reference() {
             assert!(actual.eq(expected.into_pyobject(py).unwrap()).unwrap());
         }
         assert_eq!(functions, 3); // alpha, beta, and nested inner
+
+        let hash = |source: &str| -> String {
+            let tree = parse(py, source, "<unknown>").unwrap();
+            let function = tree.getattr("body").unwrap().get_item(0).unwrap();
+            let (expected, size) = reference_normalize(py, &function);
+            let actual = consolidation
+                .getattr("_normalize_hash")
+                .unwrap()
+                .call1((&function,))
+                .unwrap();
+            assert!(actual.eq((&expected, size)).unwrap(), "{source}");
+            expected
+        };
+        // Only the local names differ.
+        assert_eq!(
+            hash("def f(a):\n    b = a + 1\n    return b\n"),
+            hash("def g(x):\n    y = x + 1\n    return y\n")
+        );
+        // Different code that hiding every local name would merge.
+        for (left, right) in [
+            (
+                "def f():\n    import a, b\n    return a()\n",
+                "def f():\n    import a, b\n    return b()\n",
+            ),
+            (
+                "def f(a, b):\n    return a, lambda: a\n",
+                "def f(a, b):\n    return a, lambda: b\n",
+            ),
+        ] {
+            assert_ne!(hash(left), hash(right), "{left}{right}");
+        }
     });
 }
 

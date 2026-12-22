@@ -9,7 +9,7 @@ use std::{
 fn regular(path: &Path) -> io::Result<File> {
     let file = OpenOptions::new()
         .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)?;
     if !file.metadata()?.is_file() {
         return Err(io::Error::other("probe output must be a regular file"));
@@ -18,14 +18,13 @@ fn regular(path: &Path) -> io::Result<File> {
 }
 
 pub(super) fn read(path: &Path, maximum: usize) -> io::Result<Vec<u8>> {
-    let file = regular(path)?;
-    if file.metadata()?.len() > maximum as u64 {
-        return Err(io::Error::other("probe report exceeds byte limit"));
-    }
     let mut bytes = Vec::new();
-    file.take(maximum as u64 + 1).read_to_end(&mut bytes)?;
+    // One byte over the limit is enough to know the report is too big.
+    regular(path)?
+        .take(maximum as u64 + 1)
+        .read_to_end(&mut bytes)?;
     if bytes.len() > maximum {
-        return Err(io::Error::other("probe report grew beyond byte limit"));
+        return Err(io::Error::other("probe report exceeds byte limit"));
     }
     Ok(bytes)
 }
@@ -58,5 +57,20 @@ mod tests {
         std::os::unix::fs::symlink(&path, &link).unwrap();
         assert!(read(&link, 4096).is_err());
         assert!(tail(&link, 4).is_err());
+    }
+
+    #[test]
+    fn a_report_may_fill_the_limit_and_a_pipe_never_blocks() {
+        let tree = crate::index_tests::Tree::new("gate-exact-output");
+        tree.write("report", "12345");
+        let path = tree.path().join("report");
+        assert_eq!(read(&path, 5).unwrap(), b"12345");
+        assert_eq!(read(&path, 6).unwrap(), b"12345");
+        assert!(read(&path, 4).is_err());
+        assert_eq!(tail(&path, 9).unwrap(), b"12345");
+        let pipe = tree.path().join("pipe");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        assert!(read(&pipe, 5).is_err());
     }
 }

@@ -9,7 +9,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use crate::rust_scan::{scan_paths, scan_source, RULES};
+use crate::rust_scan::{is_test_file, rust_scan_rules, scan_paths, scan_source};
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
@@ -241,8 +241,58 @@ fn the_published_rules_are_the_ones_the_scanner_emits() {
         .chain(stub)
         .map(|(_, rule)| rule)
         .collect();
+    assert_eq!(emitted, rust_scan_rules());
+}
+
+#[test]
+fn test_scope_covers_any_marked_item_and_the_rest_of_a_marked_module() {
+    let body = "fn run() { x.unwrap(); }";
+    for (source, expected) in [
+        (format!("#[inline]\n{body}\n"), 1),
+        (format!("#[cfg(test)]\nimpl Thing {{ {body} }}\n"), 0),
+        (format!("#![cfg(test)]\nuse a::b;\n{body}\n"), 0),
+        (
+            format!("mod t {{ #![cfg(test)] use a::b; {body} }}\n{body}\n"),
+            1,
+        ),
+        (format!("#[cfg(test)]\n#[inline]\n{body}\n"), 0),
+        (format!("#[cfg(test)]\nuse a::b;\n{body}\n"), 1),
+    ] {
+        assert_eq!(scan(&source).len(), expected, "{source}");
+    }
+}
+
+#[test]
+fn a_test_file_is_known_by_its_name_or_folder() {
+    for path in [
+        "a_tests.rs",
+        "src/a_test.rs",
+        "tests/a.rs",
+        "benches/a.rs",
+        "x/tests/a.rs",
+        "x/benches/a.rs",
+    ] {
+        assert!(is_test_file(path), "{path}");
+    }
+    for path in [
+        "src/a.rs",
+        "contests/a.rs",
+        "src/tests.rs",
+        "a_tests.rs/b.rs",
+    ] {
+        assert!(!is_test_file(path), "{path}");
+    }
+}
+
+#[test]
+fn a_reason_on_the_first_line_counts_and_oversized_source_is_refused() {
     assert_eq!(
-        emitted,
-        RULES.iter().map(|r| r.to_string()).collect::<Vec<_>>()
+        scan("fn f() { x.unwrap() } // guardrail: allow-unwrap\n"),
+        vec![]
     );
+    assert_eq!(scan("fn f() { x.unwrap() }\n").len(), 1);
+    assert!(scan_source("// \0\n", "a.rs").is_err());
+    let limit = crate::source::MAX_SOURCE_BYTES;
+    assert!(scan_source(&"/".repeat(limit), "a.rs").is_ok());
+    assert!(scan_source(&"/".repeat(limit + 1), "a.rs").is_err());
 }

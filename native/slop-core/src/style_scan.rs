@@ -9,27 +9,15 @@
 //! argv and printing.
 
 use std::collections::BTreeSet;
-#[cfg(feature = "python")]
-use std::fs;
-#[cfg(feature = "python")]
-use std::path::PathBuf;
 
-#[cfg(feature = "python")]
-use pyo3::exceptions::PyValueError;
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
-#[cfg(feature = "python")]
-use pyo3::types::{PyDict, PyList};
 use tree_sitter::Node;
 
-/// A line-addressed rule violation, ordered the way the gate prints it.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Finding {
-    pub path: String,
-    pub line: usize,
-    pub rule: &'static str,
-    pub message: String,
-}
+use crate::engine::{descendants, named};
+#[cfg(feature = "python")]
+use crate::findings::scan_files;
+pub use crate::findings::Finding;
 
 /// Escape hatches, spelled like the ones detector_scan.rs already honours.
 const ALLOW_STUB: &str = "guardrail: allow-stub";
@@ -161,37 +149,24 @@ fn words(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// Split an identifier the way a reader does: `parse_hunks` and `parseHunks`
-/// both become {parse, hunks}, so a comment restating either is caught.
-fn identifier_words(token: &str, out: &mut BTreeSet<String>) {
-    let mut current = String::new();
-    let mut previous_lower = false;
-    for ch in token.chars() {
-        if ch == '_' || !ch.is_alphanumeric() {
-            if !current.is_empty() {
-                out.insert(std::mem::take(&mut current).to_lowercase());
-            }
-            previous_lower = false;
-            continue;
-        }
-        if ch.is_uppercase() && previous_lower && !current.is_empty() {
-            out.insert(std::mem::take(&mut current).to_lowercase());
-        }
-        previous_lower = ch.is_lowercase() || ch.is_numeric();
-        current.push(ch);
-    }
-    if !current.is_empty() {
-        out.insert(current.to_lowercase());
-    }
-}
-
+/// The words of a line of code, with identifiers split the way a reader does:
+/// `parse_hunks` and `parseHunks` both become {parse, hunks}, so a comment
+/// restating either is caught. May hold an empty word, which matches no comment.
 fn code_words(line: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
-    for token in line.split(|c: char| !c.is_alphanumeric() && c != '_') {
-        if !token.is_empty() {
-            identifier_words(token, &mut out);
+    let mut current = String::new();
+    let mut previous_lower = false;
+    for ch in line.chars() {
+        let in_word = ch.is_alphanumeric();
+        if !in_word || (ch.is_uppercase() && previous_lower) {
+            out.insert(std::mem::take(&mut current).to_lowercase());
         }
+        if in_word {
+            current.push(ch);
+        }
+        previous_lower = ch.is_lowercase() || ch.is_numeric();
     }
+    out.insert(current.to_lowercase());
     out
 }
 
@@ -203,10 +178,7 @@ pub(crate) fn comment_body(text: &str) -> &str {
 /// tracked debt and dividers. Reading them would only produce noise, and a
 /// noisy check is one people learn to bypass.
 fn ignorable(body: &str, raw: &str) -> bool {
-    if raw.starts_with("#!") || body.is_empty() {
-        return true;
-    }
-    if !body.chars().any(|c| c.is_alphanumeric()) {
+    if raw.starts_with("#!") || !body.chars().any(|c| c.is_alphanumeric()) {
         return true;
     }
     if is_divider(body) || carries_notation(body) || carries_a_date(body) {
@@ -236,12 +208,10 @@ fn is_divider(body: &str) -> bool {
 /// Shapes and maths -- `x: (B, S, D) -> (B, S, 1, D)`, `i in [0, n)`. These are
 /// the densest comments in the tree and none of them is prose.
 fn carries_notation(body: &str) -> bool {
-    body.contains('[')
-        || body.contains("==")
-        || body.contains("->")
-        || body.contains('@')
-        || body.contains('%')
-        || body.chars().any(|c| {
+    ["[", "==", "->", "@", "%"]
+        .iter()
+        .any(|mark| body.contains(mark))
+        || body.contains(|c| {
             "\u{2192}\u{2208}\u{2248}\u{2264}\u{2265}\u{00d7}\u{2211}\u{220f}\u{00b1}\u{2297}"
                 .contains(c)
         })
@@ -251,13 +221,14 @@ fn carries_notation(body: &str) -> bool {
 /// directive): ..." is exactly the archaeology this repo wants kept. Undated
 /// edit chatter is what the rule is for.
 fn carries_a_date(body: &str) -> bool {
-    let bytes = body.as_bytes();
-    bytes.windows(10).any(|w| {
-        w[..4].iter().all(u8::is_ascii_digit)
-            && w[4] == b'-'
-            && w[5..7].iter().all(u8::is_ascii_digit)
-            && w[7] == b'-'
-            && w[8..].iter().all(u8::is_ascii_digit)
+    body.as_bytes().windows(10).any(|window| {
+        window.iter().zip(b"0000-00-00").all(|(byte, shape)| {
+            if *shape == b'0' {
+                byte.is_ascii_digit()
+            } else {
+                byte == shape
+            }
+        })
     })
 }
 
@@ -266,7 +237,7 @@ fn contains_phrase(terms: &[String], phrases: &[&str]) -> bool {
     phrases.iter().any(|p| joined.contains(&format!(" {p} ")))
 }
 
-fn narrates(_body: &str, terms: &[String]) -> bool {
+fn narrates(terms: &[String]) -> bool {
     if contains_phrase(terms, NARRATIVE_PHRASES) {
         return true;
     }
@@ -287,15 +258,11 @@ fn describes_the_edit(terms: &[String]) -> bool {
 }
 
 /// The next line carrying code, skipping blanks and further comments.
-fn code_line_after<'a>(source: &Source<'a>, line: usize) -> Option<(usize, &'a str)> {
-    for number in (line + 1)..=source.lines.len() {
-        let text = source.line(number).trim();
-        if text.is_empty() || text.starts_with('#') {
-            continue;
-        }
-        return Some((number, source.line(number)));
-    }
-    None
+fn code_line_after<'a>(source: &Source<'a>, line: usize) -> Option<&'a str> {
+    source.lines[line..].iter().copied().find(|text| {
+        let text = text.trim();
+        !text.is_empty() && !text.starts_with('#')
+    })
 }
 
 fn scan_comments(source: &Source, comments: &[Node], path: &str, out: &mut Vec<Finding>) {
@@ -315,7 +282,7 @@ fn scan_comments(source: &Source, comments: &[Node], path: &str, out: &mut Vec<F
         // and a continuation line restating code is just how prose wraps.
         let continues_a_block = own_lines.contains(&line.wrapping_sub(1));
 
-        if !continues_a_block && narrates(body, &terms) {
+        if !continues_a_block && narrates(&terms) {
             out.push(Finding {
                 path: path.to_string(),
                 line,
@@ -354,7 +321,7 @@ fn scan_comments(source: &Source, comments: &[Node], path: &str, out: &mut Vec<F
         if content.len() < 2 {
             continue;
         }
-        let Some((_, code)) = code_line_after(source, line) else {
+        let Some(code) = code_line_after(source, line) else {
             continue;
         };
         let vocabulary = code_words(code);
@@ -378,11 +345,6 @@ fn truncate(body: &str) -> String {
     }
     let head: String = body.chars().take(69).collect();
     format!("{head}...")
-}
-
-fn named<'t>(node: Node<'t>) -> Vec<Node<'t>> {
-    let mut cursor = node.walk();
-    node.named_children(&mut cursor).collect()
 }
 
 fn statements<'t>(block: Node<'t>) -> Vec<Node<'t>> {
@@ -424,22 +386,20 @@ fn func_name<'a>(source: &Source<'a>, func: Node) -> &'a str {
 /// A body that supplies no behaviour: nothing, `pass`, `...`, a docstring, or
 /// any mix of those.
 fn is_stub(block: Node) -> bool {
-    let body = statements(block);
-    if body.is_empty() {
-        return true;
-    }
-    body.iter().all(|statement| match statement.kind() {
-        "pass_statement" => true,
-        "expression_statement" => {
-            let inner = named(*statement);
-            inner.len() == 1
-                && matches!(
-                    inner[0].kind(),
-                    "ellipsis" | "string" | "concatenated_string" | "none"
-                )
-        }
-        _ => false,
-    })
+    statements(block)
+        .iter()
+        .all(|statement| match statement.kind() {
+            "pass_statement" => true,
+            "expression_statement" => {
+                let inner = named(*statement);
+                inner.len() == 1
+                    && matches!(
+                        inner[0].kind(),
+                        "ellipsis" | "string" | "concatenated_string" | "none"
+                    )
+            }
+            _ => false,
+        })
 }
 
 /// True when the function's own class declares a structural type, where a body
@@ -458,7 +418,14 @@ fn inside_a_protocol(source: &Source, func: Node) -> bool {
     false
 }
 
-fn scan_function(source: &Source, func: Node, path: &str, out: &mut Vec<Finding>) {
+/// `reasons` holds the lines whose comment can explain an empty body.
+fn scan_function(
+    source: &Source,
+    func: Node,
+    reasons: &BTreeSet<usize>,
+    path: &str,
+    out: &mut Vec<Finding>,
+) {
     let Some(block) = func.child_by_field_name("body") else {
         return;
     };
@@ -472,8 +439,7 @@ fn scan_function(source: &Source, func: Node, path: &str, out: &mut Vec<Finding>
         // A comment inside the body is the author saying why there is nothing to
         // do. That is the documented no-op the rule is trying to get to, not the
         // unfinished stub it is trying to catch.
-        let explained = (line + 1..=block.end_position().row + 1)
-            .any(|n| source.line(n).trim_start().starts_with('#'));
+        let explained = (line + 1..=block.end_position().row + 1).any(|n| reasons.contains(&n));
         if !declared
             && !explained
             && !inside_a_protocol(source, func)
@@ -507,7 +473,11 @@ fn scan_block(source: &Source, block: Node, path: &str, out: &mut Vec<Finding>) 
         if !TERMINATORS.contains(&statement.kind()) {
             continue;
         }
-        if let Some(next) = body.get(index + 1) {
+        // `return` then `yield` is how a generator that yields nothing is written.
+        let rest = &body[index + 1..];
+        let marks_a_generator =
+            rest.len() == 1 && named(rest[0]).iter().any(|n| n.kind() == "yield");
+        if let Some(next) = rest.first().filter(|_| !marks_a_generator) {
             out.push(Finding {
                 path: path.to_string(),
                 line: source.line_of(*next),
@@ -727,27 +697,37 @@ pub fn scan_parsed(path: &str, parsed: &crate::source::PythonSource<'_>) -> Vec<
     let source = Source::new(source_text);
     let mut findings = Vec::new();
     let mut comments = Vec::new();
+    let mut functions = Vec::new();
 
     // Test material names hosts and ids on purpose, so the configuration rules
     // stand down there; every other rule in this module applies everywhere.
     let configuration = !is_test_path(path);
 
-    let mut stack = vec![tree.root_node()];
-    while let Some(node) = stack.pop() {
+    for node in descendants(tree.root_node()) {
         match node.kind() {
             "comment" => comments.push(node),
             "string" if configuration => scan_literal(&source, node, path, &mut findings),
-            "function_definition" => scan_function(&source, node, path, &mut findings),
+            "function_definition" => functions.push(node),
             "block" => scan_block(&source, node, path, &mut findings),
             "if_statement" | "elif_clause" | "while_statement" => {
                 scan_condition(&source, node, path, &mut findings)
             }
             _ => {}
         }
-        stack.extend(named(node));
     }
 
     comments.sort_by_key(|n| n.start_byte());
+    let reasons = comments
+        .iter()
+        .filter(|n| {
+            let raw = source.text(**n);
+            source.own_line(**n) || !ignorable(comment_body(raw), raw)
+        })
+        .map(|n| source.line_of(*n))
+        .collect();
+    for function in functions {
+        scan_function(&source, function, &reasons, path, &mut findings);
+    }
     scan_comments(&source, &comments, path, &mut findings);
     findings.sort();
     findings
@@ -760,50 +740,9 @@ pub fn scan_parsed(path: &str, parsed: &crate::source::PythonSource<'_>) -> Vec<
 #[cfg(feature = "python")]
 #[pyfunction]
 #[pyo3(signature = (paths, repo=None))]
-pub fn style_scan_files(
-    py: Python<'_>,
-    paths: Vec<String>,
-    repo: Option<String>,
-) -> PyResult<Py<PyList>> {
-    let root = repo.map(PathBuf::from);
-    let mut findings = Vec::new();
-    for raw in paths {
-        let path = PathBuf::from(&raw);
-        let relative = match root.as_ref() {
-            Some(root) => path
-                .strip_prefix(root)
-                .map_err(|_| {
-                    PyValueError::new_err(format!(
-                        "style scan path {} is outside repository {}",
-                        path.display(),
-                        root.display()
-                    ))
-                })?
-                .to_string_lossy()
-                .replace('\\', "/"),
-            None => path.to_string_lossy().replace('\\', "/"),
-        };
-        let bytes = fs::read(&path).map_err(|error| {
-            PyValueError::new_err(format!(
-                "style scan cannot read {}: {error}",
-                path.display()
-            ))
-        })?;
-        let text = String::from_utf8_lossy(&bytes).into_owned();
-        findings.extend(scan_source(&relative, &text).map_err(PyValueError::new_err)?);
-    }
-    findings.sort();
-
-    let out = PyList::empty(py);
-    for finding in findings {
-        let row = PyDict::new(py);
-        row.set_item("path", finding.path)?;
-        row.set_item("line", finding.line)?;
-        row.set_item("rule", finding.rule)?;
-        row.set_item("message", finding.message)?;
-        out.append(row)?;
-    }
-    Ok(out.unbind())
+pub fn style_scan_files(paths: Vec<String>, repo: Option<String>) -> PyResult<Vec<Finding>> {
+    let wanted = |_: &str| true;
+    scan_files("style scan", &paths, repo.as_deref(), wanted, scan_source)
 }
 
 /// Every rule this module can emit, so the CLI can document itself and a test

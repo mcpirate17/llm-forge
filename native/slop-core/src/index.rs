@@ -150,26 +150,18 @@ fn words(src: &[u8], into: &mut HashSet<String>) {
     }
 }
 
-/// The dotted package a relative import resolves against.
+/// The package a relative import resolves against, as its parts.
 ///
 /// `from . import x` in `conductor/test_handoff.py` means `conductor.x`; each extra
-/// leading dot climbs one package. A prefix that climbs past the root yields nothing
-/// rather than a bare or negative-depth name.
-fn resolve_relative(rel: &Path, level: usize) -> Option<String> {
-    let mut parts: Vec<&str> = rel
-        .parent()
-        .map(|p| {
-            p.components()
-                .map(|c| c.as_os_str().to_str().unwrap_or(""))
-                .collect()
-        })
-        .unwrap_or_default();
-    parts.retain(|p| !p.is_empty() && *p != ".");
-    if level == 0 || level - 1 > parts.len() {
-        return None;
-    }
-    parts.truncate(parts.len() - (level - 1));
-    Some(parts.join("."))
+/// leading dot climbs one package. A prefix that climbs past the root yields nothing.
+fn resolve_relative(rel: &Path, level: usize) -> Option<Vec<String>> {
+    let mut parts: Vec<String> = rel
+        .parent()?
+        .iter()
+        .map(|part| part.to_string_lossy().into_owned())
+        .collect();
+    parts.truncate(parts.len().checked_sub(level.checked_sub(1)?)?);
+    Some(parts)
 }
 
 fn dotted_text(src: &[u8], n: Node) -> String {
@@ -231,12 +223,12 @@ fn collect_imports(src: &[u8], rel: &Path, node: Node, out: &mut HashSet<String>
                             _ => {}
                         }
                     }
-                    match (resolve_relative(rel, level), tail) {
-                        (Some(pkg), Some(t)) if pkg.is_empty() => Some(t),
-                        (Some(pkg), Some(t)) => Some(format!("{pkg}.{t}")),
-                        (Some(pkg), None) if !pkg.is_empty() => Some(pkg),
-                        _ => None,
-                    }
+                    resolve_relative(rel, level)
+                        .map(|mut parts| {
+                            parts.extend(tail);
+                            parts.join(".")
+                        })
+                        .filter(|base| !base.is_empty())
                 }
                 Some(m) => imported_name(src, m),
                 None => None,

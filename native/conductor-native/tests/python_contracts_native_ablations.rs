@@ -9,6 +9,7 @@ use pyo3::exceptions::{PyImportError, PyKeyError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyList, PyModule};
 use std::collections::BTreeSet;
+use std::ffi::CString;
 use support::{assert_error, module, AttrPatch, Case};
 
 const SAMPLE: &str = include_str!("../../../src/conductor/testdata/native_ablations/sample.py");
@@ -154,7 +155,7 @@ fn qualname_and_new_rule_families_are_reachable() {
 }
 
 #[test]
-fn multi_site_edits_apply_together() {
+fn pinning_a_parameter_ignores_what_the_caller_passes() {
     let _case = Case::new();
     Python::attach(|py| {
         let source = "def f(x, scale=2.0):\n    a = x * scale\n    return a + scale\n";
@@ -169,14 +170,37 @@ fn multi_site_edits_apply_together() {
             })
             .collect();
         assert_eq!(pins.len(), 1);
-        assert_eq!(pins[0].getattr("edits").unwrap().len().unwrap(), 2);
         let changed: String = pins[0]
             .call_method1("apply", (source,))
             .unwrap()
             .extract()
             .unwrap();
-        assert!(changed.contains("x * 2.0"));
-        assert!(changed.contains("a + 2.0"));
+        let scope = PyDict::new(py);
+        py.run(&CString::new(changed).unwrap(), Some(&scope), None)
+            .unwrap();
+        let call = |scale: f64| -> f64 {
+            let f = scope.get_item("f").unwrap().unwrap();
+            f.call1((3.0, scale)).unwrap().extract().unwrap()
+        };
+        assert_eq!((call(2.0), call(5.0)), (8.0, 8.0));
+    });
+}
+
+#[test]
+fn multi_site_edits_apply_together() {
+    let _case = Case::new();
+    Python::attach(|py| {
+        let ablation = module(py, "conductor.native_ablations")
+            .getattr("Ablation")
+            .unwrap()
+            .call1(("rule", "f", 1, "two edits", ((0, 1, "long"), (4, 5, "y"))))
+            .unwrap();
+        let changed: String = ablation
+            .call_method1("apply", ("a + b\n",))
+            .unwrap()
+            .extract()
+            .unwrap();
+        assert_eq!(changed, "long + y\n");
     });
 }
 

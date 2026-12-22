@@ -6,7 +6,7 @@
 //! carry those rules at all.
 
 use std::cell::Cell;
-use tree_sitter::{Node, Parser};
+use tree_sitter::{Node, Parser, TreeCursor};
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Edit {
@@ -85,6 +85,70 @@ pub fn parse(source: &str) -> Option<tree_sitter::Tree> {
 pub fn named(n: Node) -> Vec<Node> {
     let mut c = n.walk();
     n.named_children(&mut c).collect()
+}
+
+/// `root` and every named node under it, parents before children, in source order.
+///
+/// One cursor serves the whole walk. Calling [`named`] at each node instead costs
+/// a cursor and a `Vec` per node, which dominated the scanners.
+pub(crate) struct Descendants<'t> {
+    cursor: TreeCursor<'t>,
+    depth: usize,
+    started: bool,
+    descend: bool,
+}
+
+pub(crate) fn descendants(root: Node) -> Descendants {
+    Descendants {
+        cursor: root.walk(),
+        depth: 0,
+        started: false,
+        descend: true,
+    }
+}
+
+impl Descendants<'_> {
+    /// Leave out everything under the node `next` just returned.
+    pub(crate) fn skip_children(&mut self) {
+        self.descend = false;
+    }
+
+    /// Depth of the node `next` just returned; the root is 0.
+    pub(crate) fn depth(&self) -> usize {
+        self.depth
+    }
+
+    fn advance(&mut self) -> bool {
+        if std::mem::replace(&mut self.descend, true) && self.cursor.goto_first_child() {
+            self.depth += 1;
+            return true;
+        }
+        while !self.cursor.goto_next_sibling() {
+            if !self.cursor.goto_parent() {
+                return false;
+            }
+            self.depth -= 1;
+        }
+        true
+    }
+}
+
+impl<'t> Iterator for Descendants<'t> {
+    type Item = Node<'t>;
+
+    fn next(&mut self) -> Option<Node<'t>> {
+        if !std::mem::replace(&mut self.started, true) {
+            return Some(self.cursor.node());
+        }
+        while self.advance() {
+            let node = self.cursor.node();
+            if node.is_named() {
+                return Some(node);
+            }
+            self.descend = false;
+        }
+        None
+    }
 }
 
 fn param_of(ctx: &Ctx, n: Node) -> Option<Param> {
@@ -213,5 +277,52 @@ fn walk(
     }
     if pushed {
         scope.pop();
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    pub(crate) fn context(src: &str) -> Ctx<'_> {
+        Ctx {
+            src: src.as_bytes(),
+            funcs: Default::default(),
+            silenced: Default::default(),
+            proposal_bytes: Cell::new(0),
+            exhausted: Cell::new(false),
+        }
+    }
+
+    #[test]
+    fn the_proposal_budget_can_be_filled_but_not_passed() {
+        let ctx = context("");
+        assert!(ctx.admit(4095, 8 * 1024 * 1024));
+        assert!(!ctx.exhausted.get());
+        assert!(!ctx.admit(0, 1));
+        assert!(ctx.exhausted.get());
+        assert!(!context("").admit(4096, 0));
+    }
+
+    #[test]
+    fn parameters_are_read_with_or_without_types_and_defaults() {
+        let src = "\n\ndef f(a, b: int, c=1, d: int = 2):\n    pass\n";
+        let tree = parse(src).unwrap();
+        let ctx = context(src);
+        let function = tree.root_node().named_child(0).unwrap();
+        assert_eq!(ctx.line(function), 3);
+        let found: Vec<_> = params_of(&ctx, function)
+            .into_iter()
+            .map(|param| (param.name, param.default))
+            .collect();
+        let expected = [("a", None), ("b", None), ("c", Some("1")), ("d", Some("2"))]
+            .map(|(name, default)| (name.to_owned(), default.map(str::to_owned)));
+        assert_eq!(found, expected);
+    }
+
+    #[test]
+    fn suppressed_lines_are_numbered_from_one() {
+        let lines = silenced_lines("import a  # noqa\nimport b\nimport c  # noqa: F401\n");
+        assert_eq!(lines, [1, 3].into());
     }
 }

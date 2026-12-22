@@ -95,14 +95,7 @@ fn rows(findings: &[Value]) -> anyhow::Result<Vec<Row>> {
 /// `x` as Python's `{:.3e}` writes it: a signed exponent of at least two digits.
 pub(crate) fn sci(x: f64) -> String {
     if !x.is_finite() {
-        return if x.is_nan() {
-            "nan"
-        } else if x > 0.0 {
-            "inf"
-        } else {
-            "-inf"
-        }
-        .to_owned();
+        return x.to_string().to_lowercase();
     }
     let text = format!("{x:.3e}");
     let (mantissa, exponent) = text.split_once('e').expect("{:e} writes an exponent");

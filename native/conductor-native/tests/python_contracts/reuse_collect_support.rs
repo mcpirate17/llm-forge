@@ -38,64 +38,67 @@ fn without_docstrings(body: &Bound<'_, PyList>) {
     }
 }
 
-fn binding_name(node: &Bound<'_, PyAny>, names: &mut HashSet<String>) {
-    let kind = kind(node);
-    match kind.as_str() {
+/// Every name written anywhere under `node`, as a variable, argument or definition.
+fn written_names(node: &Bound<'_, PyAny>) -> HashSet<String> {
+    walk(node)
+        .iter()
+        .filter_map(|child| Some(attr_str(child, name_field(child)?)))
+        .collect()
+}
+
+fn name_field(node: &Bound<'_, PyAny>) -> Option<&'static str> {
+    match kind(node).as_str() {
+        "Name" => Some("id"),
+        "arg" => Some("arg"),
+        "FunctionDef" | "AsyncFunctionDef" | "ClassDef" => Some("name"),
+        _ => None,
+    }
+}
+
+/// Collect the names a function binds, and those that must keep their spelling: a name
+/// that is imported, declared global, caught, or used in an inner scope is also written
+/// where renaming does not reach, so hiding its other uses would merge different code.
+fn binding_name(node: &Bound<'_, PyAny>, bound: &mut HashSet<String>, kept: &mut HashSet<String>) {
+    match kind(node).as_str() {
         "Name" => {
-            let context = node.getattr("ctx").unwrap();
-            if is_any(&context, &["Store", "Del"]) {
-                names.insert(attr_str(node, "id"));
+            if is_any(&node.getattr("ctx").unwrap(), &["Store", "Del"]) {
+                bound.insert(attr_str(node, "id"));
             }
         }
         "arg" => {
-            names.insert(attr_str(node, "arg"));
+            bound.insert(attr_str(node, "arg"));
         }
         "FunctionDef" | "AsyncFunctionDef" | "ClassDef" => {
-            names.insert(attr_str(node, "name"));
-        }
-        "Lambda" => {}
-        "Import" | "ImportFrom" => {
-            for alias in node
-                .getattr("names")
-                .unwrap()
-                .cast::<PyList>()
-                .unwrap()
-                .iter()
-            {
-                let asname = alias.getattr("asname").unwrap();
-                let name = if asname.is_none() {
-                    let value = attr_str(&alias, "name");
-                    if kind == "Import" {
-                        value.split('.').next().unwrap().to_owned()
-                    } else {
-                        value
-                    }
-                } else {
-                    asname.extract().unwrap()
-                };
-                names.insert(name);
+            bound.insert(attr_str(node, "name"));
+            for child in children(node) {
+                kept.extend(written_names(&child));
             }
+            return;
+        }
+        "Lambda" => {
+            kept.extend(written_names(node));
+            return;
+        }
+        "Import" | "ImportFrom" => {
+            for alias in node.getattr("names").unwrap().try_iter().unwrap() {
+                let alias = alias.unwrap();
+                let shown: Option<String> = alias.getattr("asname").unwrap().extract().unwrap();
+                let shown = shown.unwrap_or_else(|| attr_str(&alias, "name"));
+                kept.insert(shown.split('.').next().unwrap().to_owned());
+            }
+        }
+        "Global" | "Nonlocal" => {
+            let names: Vec<String> = node.getattr("names").unwrap().extract().unwrap();
+            kept.extend(names);
         }
         "ExceptHandler" => {
-            let name = node.getattr("name").unwrap();
-            if !name.is_none() {
-                names.insert(name.extract().unwrap());
-            }
-            for statement in node
-                .getattr("body")
-                .unwrap()
-                .cast::<PyList>()
-                .unwrap()
-                .iter()
-            {
-                binding_name(&statement, names);
-            }
+            let name: Option<String> = node.getattr("name").unwrap().extract().unwrap();
+            kept.extend(name);
         }
-        _ => {
-            for child in children(node) {
-                binding_name(&child, names);
-            }
-        }
+        _ => {}
+    }
+    for child in children(node) {
+        binding_name(&child, bound, kept);
     }
 }
 
@@ -113,34 +116,14 @@ fn rename_locals(
     locals: &HashSet<String>,
     names: &mut HashMap<String, String>,
 ) {
-    match kind(node).as_str() {
-        "Name" => {
-            let value = attr_str(node, "id");
-            if locals.contains(&value) {
-                node.setattr("id", renamed(&value, names)).unwrap();
-            }
+    if let Some(field) = name_field(node) {
+        let value = attr_str(node, field);
+        if locals.contains(&value) {
+            node.setattr(field, renamed(&value, names)).unwrap();
         }
-        "arg" => {
-            let value = attr_str(node, "arg");
-            if locals.contains(&value) {
-                node.setattr("arg", renamed(&value, names)).unwrap();
-            }
-            for child in children(node) {
-                rename_locals(&child, locals, names);
-            }
-        }
-        "FunctionDef" | "AsyncFunctionDef" | "ClassDef" => {
-            let value = attr_str(node, "name");
-            if locals.contains(&value) {
-                node.setattr("name", renamed(&value, names)).unwrap();
-            }
-        }
-        "Lambda" => {}
-        _ => {
-            for child in children(node) {
-                rename_locals(&child, locals, names);
-            }
-        }
+    }
+    for child in children(node) {
+        rename_locals(&child, locals, names);
     }
 }
 
@@ -153,21 +136,26 @@ pub fn reference_normalize(py: Python<'_>, node: &Bound<'_, PyAny>) -> (String, 
         .unwrap();
     let args = deepcopy.call1((node.getattr("args").unwrap(),)).unwrap();
     without_docstrings(&body);
-    let mut locals = HashSet::new();
+    let (mut locals, mut kept) = (HashSet::new(), HashSet::new());
     for key in ["posonlyargs", "args", "kwonlyargs"] {
         for argument in args.getattr(key).unwrap().cast::<PyList>().unwrap().iter() {
-            binding_name(&argument, &mut locals);
+            binding_name(&argument, &mut locals, &mut kept);
         }
     }
     for key in ["vararg", "kwarg"] {
         let argument = args.getattr(key).unwrap();
         if !argument.is_none() {
-            binding_name(&argument, &mut locals);
+            binding_name(&argument, &mut locals, &mut kept);
         }
     }
     for statement in body.iter() {
-        binding_name(&statement, &mut locals);
+        binding_name(&statement, &mut locals, &mut kept);
     }
+    let returns = node.getattr("returns").unwrap();
+    if !returns.is_none() {
+        kept.extend(written_names(&returns));
+    }
+    locals.retain(|name| !kept.contains(name));
     let mut names = HashMap::new();
     rename_locals(&args, &locals, &mut names);
     for statement in body.iter() {
@@ -183,7 +171,6 @@ pub fn reference_normalize(py: Python<'_>, node: &Bound<'_, PyAny>) -> (String, 
         .unwrap()
         .call((), Some(&wrapper_options))
         .unwrap();
-    let returns = node.getattr("returns").unwrap();
     let ret = if returns.is_none() {
         String::new()
     } else {
