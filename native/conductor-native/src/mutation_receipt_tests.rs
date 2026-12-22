@@ -1,16 +1,17 @@
 #[path = "mutation_receipt_partial_tests.rs"]
 mod partial_progress;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::path::PathBuf;
 
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 
 use super::{
-    campaign_scope_error, default_anchor_registry_path, exact_parse_error,
-    generated_receipt_errors, legacy_receipt_anchor_errors, lineage_accepts, load_receipts,
-    receipt_errors, rejection_details, runner_errors, scope_error, sha256_file,
-    value_receipt_errors, AnchorConfig, Receipt, Rejection, RejectionKind, RunnerState,
-    ValidationContext,
+    campaign_scope_error, captured_generated_errors as generated_errors_with,
+    default_anchor_registry_path, exact_parse_error, legacy_receipt_anchor_errors, load_receipts,
+    receipt_errors, rejection_details, runner_errors_with, scope_error, value_receipt_errors,
+    AnchorConfig, PinnedRunner, Receipt, Rejection, RejectionKind, ValidationContext,
 };
 use crate::mutation_manifest::{CampaignContract, ValueContract};
 
@@ -22,30 +23,6 @@ fn repo_root() -> PathBuf {
         std::process::id(),
         std::thread::current().id()
     ))
-}
-
-#[test]
-fn binding_fixtures_are_isolated_between_parallel_tests() {
-    let current = repo_root();
-    assert_eq!(current, repo_root());
-    let other = std::thread::spawn(repo_root)
-        .join()
-        .expect("fixture thread");
-    assert_ne!(current, other);
-}
-
-fn ensure_binding_files(root: &Path) {
-    std::fs::create_dir_all(root.join("conductor")).expect("binding directory");
-    for relative in [
-        "conductor/mutation_engine_generated.py",
-        "conductor/mutation_engine_fest.py",
-        "conductor/mutation_run_scope.py",
-    ] {
-        let path = root.join(relative);
-        if !path.exists() {
-            std::fs::write(path, "fixture binding\n").expect("binding file");
-        }
-    }
 }
 
 fn campaign() -> CampaignContract {
@@ -83,8 +60,6 @@ fn campaign() -> CampaignContract {
 /// A receipt that agrees with the campaign on every pinned digest.
 fn receipt(overrides: Value) -> Map<String, Value> {
     let campaign = campaign();
-    let root = repo_root();
-    ensure_binding_files(&root);
     let mut base = json!({
         "schema_version": "llm.mutation-testing.receipt.v3",
         "mutants_are_generated": true,
@@ -94,9 +69,11 @@ fn receipt(overrides: Value) -> Map<String, Value> {
         "manifest_sha256": campaign.manifest_sha256,
         "source_sha256": campaign.source_sha256,
         "test_sha256": campaign.test_sha256,
-        "core_sha256": sha256_file(&root.join("conductor/mutation_engine_generated.py")),
-        "adapter_sha256": sha256_file(&root.join("conductor/mutation_engine_fest.py")),
-        "scope_guard_sha256": sha256_file(&root.join("conductor/mutation_run_scope.py")),
+        "runner_sha256": "a".repeat(64),
+        "runner_components_sha256": {"conductor/mutation_testing.py": "a".repeat(64)},
+        "core_sha256": "b".repeat(64),
+        "adapter_sha256": "c".repeat(64),
+        "scope_guard_sha256": "d".repeat(64),
         "survivors": ["constant_replace-abc123456789-0"],
         "complete_campaign": true,
         "baseline": {"returncode": 0, "timed_out": false},
@@ -115,31 +92,35 @@ fn receipt(overrides: Value) -> Map<String, Value> {
     object.clone()
 }
 
+/// The runner the fixture receipt recorded, as an operator would pin it.
+fn pinned() -> (PinnedRunner, BTreeMap<String, String>) {
+    let runner = json!({
+        "components": {"conductor/mutation_testing.py": "a".repeat(64)},
+        "mutation_testing_sha256": "a".repeat(64),
+    });
+    let bindings = [
+        ("conductor/mutation_engine_generated.py", "b"),
+        ("conductor/mutation_engine_fest.py", "c"),
+        ("conductor/mutation_engine_cargo.py", "c"),
+        ("conductor/mutation_engine_mull.py", "c"),
+        ("conductor/mutation_run_scope.py", "d"),
+    ];
+    (
+        serde_json::from_value(runner).expect("pinned runner"),
+        bindings
+            .map(|(path, digit)| (path.to_owned(), digit.repeat(64)))
+            .into(),
+    )
+}
+
 fn rejections(overrides: Value) -> Vec<Rejection> {
-    // No runner components on disk means the runner check has nothing to compare against,
-    // which isolates these tests to the generated-campaign rule they are about.
-    let runner = RunnerState {
-        components: None,
-        error: None,
-        mutation_testing_sha256: None,
-    };
-    let anchor = AnchorConfig {
-        repo: String::new(),
-        commit: String::new(),
-        tree: String::new(),
-        receipt_prefix: String::new(),
-        registry_path: default_anchor_registry_path(),
-    };
-    let root = repo_root();
-    ensure_binding_files(&root);
-    let context = ValidationContext {
-        repo_root: &root,
-        package_root: &root,
-        anchor_repo: Path::new("/nonexistent"),
-        runner: &runner,
-        anchor: &anchor,
-    };
-    generated_receipt_errors(&receipt(overrides), &campaign(), &context)
+    generated_errors_with(&receipt(overrides), &campaign(), None)
+}
+
+fn pinned_errors(overrides: Value, campaign: &CampaignContract) -> Vec<String> {
+    let (runner, bindings) = pinned();
+    let found = generated_errors_with(&receipt(overrides), campaign, Some((&runner, &bindings)));
+    rejection_details(found)
 }
 
 fn errors(overrides: Value) -> Vec<String> {
@@ -167,11 +148,6 @@ fn manual_errors_for(overrides: Value, campaign: CampaignContract) -> Vec<String
             payload.insert(key.clone(), value.clone());
         }
     }
-    let runner = RunnerState {
-        components: None,
-        error: None,
-        mutation_testing_sha256: None,
-    };
     let anchor = AnchorConfig {
         repo: String::new(),
         commit: String::new(),
@@ -182,9 +158,7 @@ fn manual_errors_for(overrides: Value, campaign: CampaignContract) -> Vec<String
     let root = repo_root();
     let context = ValidationContext {
         repo_root: &root,
-        package_root: &root,
         anchor_repo: Path::new("/nonexistent"),
-        runner: &runner,
         anchor: &anchor,
     };
     let receipt = Receipt {
@@ -384,7 +358,10 @@ fn legacy_anchor_fixture() -> (PathBuf, Receipt, CampaignContract, AnchorConfig)
     let mut campaign = campaign();
     campaign.generated = false;
     campaign.manifest = manifest_path.to_owned();
-    campaign.manifest_sha256 = sha256_file(&root.join(manifest_path)).expect("manifest hash");
+    campaign.manifest_sha256 = format!(
+        "{:x}",
+        Sha256::digest(std::fs::read(root.join(manifest_path)).unwrap())
+    );
     let receipt = Receipt {
         path: root.join(relative),
         relative: relative.to_owned(),
@@ -456,13 +433,47 @@ fn a_pass_receipt_rejects_non_string_survivor_rows() {
 }
 
 #[test]
-fn a_receipt_rejects_nonmatching_core_adapter_and_scope_bindings() {
+fn core_adapter_and_scope_bindings_are_strict_only_against_a_pinned_runner() {
     for key in ["core_sha256", "adapter_sha256", "scope_guard_sha256"] {
-        let found = errors(json!({key: "f".repeat(64)}));
-        assert!(
-            found.iter().any(|error| error.starts_with(key)),
-            "{key}: {found:?}"
-        );
+        let other = json!({key: "f".repeat(64), "survivors": []});
+        let expected = format!("{key} hash mismatch");
+        assert!(pinned_errors(other.clone(), &campaign()).contains(&expected));
+        assert!(errors(other).is_empty(), "{key}");
+        for (value, reason) in [(json!(""), "missing"), (json!("short"), "malformed")] {
+            let found = errors(json!({key: value}));
+            assert!(found.contains(&format!("{key} is {reason}")), "{found:?}");
+        }
+    }
+}
+
+#[test]
+fn a_changed_runner_file_does_not_void_a_receipt_but_a_retired_version_does() {
+    let clean = |extra: Value| {
+        let mut overrides = json!({"survivors": []});
+        for (key, value) in extra.as_object().expect("object") {
+            overrides[key] = value.clone();
+        }
+        errors(overrides)
+    };
+    // Any recorded hash is fine: it says which bytes ran, not whether they still exist.
+    assert!(clean(json!({"runner_results_version": 1})).is_empty());
+    assert!(
+        clean(json!({})).is_empty(),
+        "older receipt without a version"
+    );
+    let retired = clean(json!({"runner_results_version": 0}));
+    assert!(retired[0].contains("re-run this campaign"), "{retired:?}");
+    assert!(!clean(json!({"runner_results_version": "1"})).is_empty());
+    // An accepted runner never excuses a change to what was measured or its record.
+    for (key, value) in [
+        ("source_sha256", json!({})),
+        ("test_sha256", json!({})),
+        ("manifest_sha256", json!("f".repeat(64))),
+        ("mutation_score", json!(0.5)),
+        ("runner_sha256", json!("f".repeat(64))),
+    ] {
+        let found = clean(json!({"runner_results_version": 1, key: value}));
+        assert!(!found.is_empty(), "{key}");
     }
 }
 
@@ -582,73 +593,25 @@ fn value_and_runner_evidence_bind_every_required_field() {
     }
 }
 #[test]
-fn runner_evidence_binds_every_required_field() {
-    let root = repo_root();
-    let anchor = AnchorConfig {
-        repo: String::new(),
-        commit: String::new(),
-        tree: String::new(),
-        receipt_prefix: String::new(),
-        registry_path: default_anchor_registry_path(),
-    };
-    let components = json!({"core": "a".repeat(64)});
-    let runner = RunnerState {
-        components: Some(components.clone()),
-        error: None,
-        mutation_testing_sha256: Some("b".repeat(64)),
-    };
-    let context = ValidationContext {
-        repo_root: &root,
-        package_root: &root,
-        anchor_repo: Path::new("/nonexistent"),
-        runner: &runner,
-        anchor: &anchor,
-    };
-    assert!(runner_errors(
-        json!({"runner_components_sha256": components.clone(), "runner_sha256": "b".repeat(64)})
-            .as_object()
-            .expect("object"),
-        &context
-    )
-    .is_empty());
-    let stale_map = runner_errors(
-        json!({"runner_components_sha256": {}, "runner_sha256": "b".repeat(64)})
-            .as_object()
-            .expect("object"),
-        &context,
-    );
-    assert!(stale_map
-        .iter()
-        .any(|error| error.detail.contains("component hash map mismatch")));
-    assert!(stale_map
-        .iter()
-        .any(|error| error.kind == RejectionKind::RunnerMapMismatch));
-    let stale_hash = runner_errors(
-        json!({"runner_components_sha256": components, "runner_sha256": "c".repeat(64)})
-            .as_object()
-            .expect("object"),
-        &context,
-    );
-    assert!(stale_hash
-        .iter()
-        .any(|error| error.detail.contains("runner hash mismatch")));
-    assert!(stale_hash
-        .iter()
-        .any(|error| error.kind == RejectionKind::RunnerMapMismatch));
-    let mut legacy = campaign();
-    legacy.generated = false;
-    let current = Receipt {
-        path: PathBuf::new(),
-        relative: String::new(),
-        name: String::new(),
-        value: Value::Object(receipt(json!({"runner_components_sha256": {}}))),
-        bytes: Vec::new(),
-        parsed_bytes_available: false,
-    };
+fn a_pinned_runner_requires_that_exact_runner() {
+    let (runner, _) = pinned();
+    let judge = |overrides: Value| runner_errors_with(&receipt(overrides), Some(&runner));
+    assert!(judge(json!({})).is_empty());
+    let other = "c".repeat(64);
+    let found = judge(json!({"runner_sha256": other,
+        "runner_components_sha256": {"conductor/mutation_testing.py": other}}));
+    assert_eq!(found[0].kind, RejectionKind::RunnerMapMismatch);
+    assert!(found[0].detail.contains("operator-pinned"));
+    let torn = judge(json!({"runner_sha256": other}));
+    assert!(torn[0].detail.contains("runner hash mismatch"));
+}
+
+#[test]
+fn a_manual_receipt_needs_recorded_runner_hashes() {
+    let found = manual_errors(json!({"runner_components_sha256": {}}));
     assert!(
-        rejection_details(receipt_errors(&current, &legacy, &context))
-            .iter()
-            .any(|error| error.contains("component hash map mismatch"))
+        found.contains(&"no runner component map".to_owned()),
+        "{found:?}"
     );
 }
 
@@ -699,41 +662,6 @@ fn complete_campaign_scope_is_required_for_each_changed_test() {
         json!({"mode": "complete"}),
     );
     assert_eq!(scope_error(&contract, "conductor/test_subject.py"), None);
-}
-
-#[test]
-fn lineage_requires_a_current_schema_and_exact_component_map_entry() {
-    let root = std::env::temp_dir().join(format!("native-lineage-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(root.join("conductor")).expect("lineage directory");
-    let recorded = json!({"core": "a".repeat(64)});
-    for value in [
-        json!({}),
-        json!({"schema_version": 0, "entries": []}),
-        json!({"schema_version": 1}),
-        json!({"schema_version": 1, "entries": [{}]}),
-        json!({"schema_version": 1, "entries": [{"runner_components_sha256": {}}]}),
-    ] {
-        std::fs::write(
-            root.join("conductor/mutation_runner_lineage.json"),
-            serde_json::to_vec(&value).expect("lineage json"),
-        )
-        .expect("lineage write");
-        assert!(!lineage_accepts(Some(&recorded), &root));
-    }
-    std::fs::write(
-        root.join("conductor/mutation_runner_lineage.json"),
-        serde_json::to_vec(
-            &json!({"schema_version": 1, "entries": [{"runner_components_sha256": recorded}]}),
-        )
-        .expect("lineage json"),
-    )
-    .expect("lineage write");
-    assert!(lineage_accepts(
-        Some(&json!({"core": "a".repeat(64)})),
-        &root
-    ));
-    std::fs::remove_dir_all(root).expect("fixture cleanup");
 }
 
 #[test]
@@ -868,32 +796,7 @@ fn legacy_anchor_rejects_executable_receipts_and_missing_parser_bytes() {
 fn a_generated_receipt_rejects_an_unknown_engine_mapping() {
     let mut campaign = campaign();
     campaign.mutation_engine = "unknown".to_owned();
-    let runner = RunnerState {
-        components: None,
-        error: None,
-        mutation_testing_sha256: None,
-    };
-    let anchor = AnchorConfig {
-        repo: String::new(),
-        commit: String::new(),
-        tree: String::new(),
-        receipt_prefix: String::new(),
-        registry_path: default_anchor_registry_path(),
-    };
-    let root = repo_root();
-    ensure_binding_files(&root);
-    let context = ValidationContext {
-        repo_root: &root,
-        package_root: &root,
-        anchor_repo: Path::new("/nonexistent"),
-        runner: &runner,
-        anchor: &anchor,
-    };
-    let found = rejection_details(generated_receipt_errors(
-        &receipt(json!({})),
-        &campaign,
-        &context,
-    ));
+    let found = rejection_details(generated_errors_with(&receipt(json!({})), &campaign, None));
     assert!(
         found
             .iter()
@@ -903,151 +806,28 @@ fn a_generated_receipt_rejects_an_unknown_engine_mapping() {
 }
 
 #[test]
-fn generated_adapter_binding_requires_the_exact_engine_adapter() {
-    for (engine, adapter) in [
-        ("fest", "conductor/mutation_engine_fest.py"),
-        ("cargo-mutants", "conductor/mutation_engine_cargo.py"),
-        ("mull", "conductor/mutation_engine_mull.py"),
-    ] {
-        let root = repo_root();
-        ensure_binding_files(&root);
-        std::fs::write(root.join(adapter), "adapter\n").expect("adapter");
+fn a_pinned_adapter_binding_requires_the_exact_engine_adapter() {
+    for engine in ["fest", "cargo-mutants", "mull"] {
         let mut campaign = campaign();
         campaign.mutation_engine = engine.to_owned();
-        let runner = RunnerState {
-            components: None,
-            error: None,
-            mutation_testing_sha256: None,
-        };
-        let anchor = AnchorConfig {
-            repo: String::new(),
-            commit: String::new(),
-            tree: String::new(),
-            receipt_prefix: String::new(),
-            registry_path: default_anchor_registry_path(),
-        };
-        let context = ValidationContext {
-            repo_root: &root,
-            package_root: &root,
-            anchor_repo: Path::new("/nonexistent"),
-            runner: &runner,
-            anchor: &anchor,
-        };
-        let good =
-            receipt(json!({"survivors": [], "adapter_sha256": sha256_file(&root.join(adapter))}));
-        assert!(
-            generated_receipt_errors(&good, &campaign, &context).is_empty(),
-            "{engine}"
+        assert!(pinned_errors(json!({"survivors": []}), &campaign).is_empty());
+        let adapter = format!(
+            "conductor/mutation_engine_{}.py",
+            engine.split('-').next().unwrap()
         );
-        let bad = receipt(json!({"survivors": [], "adapter_sha256": "f".repeat(64)}));
-        assert!(
-            rejection_details(generated_receipt_errors(&bad, &campaign, &context))
-                .iter()
-                .any(|error| error.contains("adapter_sha256 hash mismatch")),
-            "{engine}"
-        );
-        let missing = receipt(json!({"survivors": [], "adapter_sha256": ""}));
-        assert!(
-            rejection_details(generated_receipt_errors(&missing, &campaign, &context))
-                .iter()
-                .any(|error| error.contains("adapter_sha256 is missing")),
-            "{engine}"
-        );
+        let (runner, mut bindings) = pinned();
+        bindings.remove(&adapter).expect("adapter binding");
+        let payload = receipt(json!({"survivors": []}));
+        let found = generated_errors_with(&payload, &campaign, Some((&runner, &bindings)));
+        assert_eq!(rejection_details(found), ["adapter_sha256 hash mismatch"]);
     }
-}
-
-#[test]
-fn generated_bindings_resolve_against_package_root_not_repo_root() {
-    // Under a src layout `repo_root` (the git root) and `package_root` (where a bare
-    // `conductor/...` literal resolves from) differ -- `package_root` is `repo_root/src`.
-    // The core/scope-guard/adapter bindings must join `package_root`, never `repo_root`,
-    // or every receipt in a src-layout repository hashes the wrong (or absent) file.
-    let repo_root = repo_root();
-    let package_root = repo_root.join("src");
-    ensure_binding_files(&package_root);
-    let adapter = "conductor/mutation_engine_fest.py";
-    std::fs::write(package_root.join(adapter), "adapter\n").expect("adapter");
-    let mut campaign = campaign();
-    campaign.mutation_engine = "fest".to_owned();
-    let runner = RunnerState {
-        components: None,
-        error: None,
-        mutation_testing_sha256: None,
-    };
-    let anchor = AnchorConfig {
-        repo: String::new(),
-        commit: String::new(),
-        tree: String::new(),
-        receipt_prefix: String::new(),
-        registry_path: default_anchor_registry_path(),
-    };
-    let context = ValidationContext {
-        repo_root: &repo_root,
-        package_root: &package_root,
-        anchor_repo: Path::new("/nonexistent"),
-        runner: &runner,
-        anchor: &anchor,
-    };
-    let good = receipt(json!({
-        "survivors": [],
-        "core_sha256": sha256_file(&package_root.join("conductor/mutation_engine_generated.py")),
-        "scope_guard_sha256": sha256_file(&package_root.join("conductor/mutation_run_scope.py")),
-        "adapter_sha256": sha256_file(&package_root.join(adapter)),
-    }));
-    let found = rejection_details(generated_receipt_errors(&good, &campaign, &context));
-    assert!(
-        !found
-            .iter()
-            .any(|error| error.contains("_sha256 hash mismatch")
-                || error.contains("_sha256 is missing")),
-        "{found:?}"
-    );
-    // A receipt bound to the (wrong) repo_root copies must still be rejected: the fix
-    // must not have made the check universally lenient, only correctly rooted.
-    let stale = receipt(json!({
-        "survivors": [],
-        "core_sha256": "f".repeat(64),
-        "scope_guard_sha256": "f".repeat(64),
-        "adapter_sha256": "f".repeat(64),
-    }));
-    let stale_found = rejection_details(generated_receipt_errors(&stale, &campaign, &context));
-    assert!(
-        stale_found
-            .iter()
-            .any(|error| error == "core_sha256 hash mismatch"),
-        "{stale_found:?}"
-    );
 }
 
 #[test]
 fn a_receipt_rejects_current_source_or_test_drift() {
     let mut campaign = campaign();
     campaign.source_drifted = true;
-    let runner = RunnerState {
-        components: None,
-        error: None,
-        mutation_testing_sha256: None,
-    };
-    let anchor = AnchorConfig {
-        repo: String::new(),
-        commit: String::new(),
-        tree: String::new(),
-        receipt_prefix: String::new(),
-        registry_path: default_anchor_registry_path(),
-    };
-    let root = repo_root();
-    let context = ValidationContext {
-        repo_root: &root,
-        package_root: &root,
-        anchor_repo: Path::new("/nonexistent"),
-        runner: &runner,
-        anchor: &anchor,
-    };
-    let found = rejection_details(generated_receipt_errors(
-        &receipt(json!({})),
-        &campaign,
-        &context,
-    ));
+    let found = rejection_details(generated_errors_with(&receipt(json!({})), &campaign, None));
     assert!(
         found
             .iter()
@@ -1078,12 +858,10 @@ fn rejections_carry_the_kind_of_the_rule_that_produced_them() {
         .any(|error| error.kind == RejectionKind::SchemaError
             && error.detail == "campaign_id mismatch"));
     // ...while the runner-era bindings share the map's debt class.
-    assert!(
-        rejections(json!({"core_sha256": "f".repeat(64), "survivors": []}))
-            .iter()
-            .any(|error| error.kind == RejectionKind::RunnerMapMismatch
-                && error.detail == "core_sha256 hash mismatch")
-    );
+    assert!(rejections(json!({"core_sha256": "", "survivors": []}))
+        .iter()
+        .any(|error| error.kind == RejectionKind::RunnerMapMismatch
+            && error.detail == "core_sha256 is missing"));
     // A receipt for an earlier revision of the same campaign (the path
     // matched, the manifest has since been refreshed) is a stale PASS:
     // not_pass, the campaign re-runs -- never a defect-class rejection.
@@ -1145,23 +923,8 @@ mod native_runner_binding {
     use super::*;
     use crate::mutation_native_runner::{RUNNER_KIND, RUNNER_SCHEMA};
 
-    fn generated_rule(
-        payload: &Map<String, Value>,
-        hash: impl Fn(&str) -> Option<String>,
-    ) -> Vec<String> {
-        let runner = RunnerState {
-            components: Some(json!({"conductor/mutation_testing.py": "a".repeat(64)})),
-            error: None,
-            mutation_testing_sha256: Some("a".repeat(64)),
-        };
-        let found = crate::mutation_receipt::captured_generated_errors(
-            payload,
-            &campaign(),
-            &runner,
-            hash,
-            |_| false,
-        );
-        rejection_details(found)
+    fn generated_rule(payload: &Map<String, Value>) -> Vec<String> {
+        rejection_details(generated_errors_with(payload, &campaign(), None))
     }
 
     fn native(extra: Value) -> Map<String, Value> {
@@ -1211,26 +974,15 @@ mod native_runner_binding {
 
     #[test]
     fn a_native_receipt_needs_no_python_runner_hash() {
-        let found = generated_rule(&native(json!({"survivors": []})), |_| Some("e".repeat(64)));
+        let found = generated_rule(&native(json!({"survivors": []})));
         assert!(runner_rows(&found).is_empty(), "{found:?}");
-    }
-
-    #[test]
-    fn a_native_receipt_for_older_runner_sources_is_refused() {
-        let found = generated_rule(&native(json!({"survivors": []})), |_| Some("0".repeat(64)));
-        assert!(
-            found
-                .iter()
-                .any(|row| row.contains("source fingerprint is unavailable or differs")),
-            "{found:?}"
-        );
     }
 
     #[test]
     fn a_receipt_without_the_declaration_keeps_the_python_rule() {
         let mut payload = native(json!({"survivors": []}));
         payload.remove("runner_kind");
-        let found = generated_rule(&payload, |_| Some("c".repeat(64)));
+        let found = generated_rule(&payload);
         assert!(
             found
                 .iter()
@@ -1241,9 +993,7 @@ mod native_runner_binding {
 
     #[test]
     fn declaring_the_native_runner_does_not_waive_a_failed_status() {
-        let found = generated_rule(&native(json!({"status": "INCOMPLETE"})), |_| {
-            Some("c".repeat(64))
-        });
+        let found = generated_rule(&native(json!({"status": "INCOMPLETE"})));
         assert_eq!(found, vec!["status='INCOMPLETE'"]);
     }
 }

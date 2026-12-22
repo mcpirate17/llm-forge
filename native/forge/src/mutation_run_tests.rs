@@ -105,6 +105,7 @@ fn a_receipt_names_the_compiled_runner_and_no_python_file() {
     assert_eq!(receipt["manifest_sha256"], subject.manifest_sha256.as_str());
     assert_eq!(receipt["mutants_are_generated"], true);
     assert_eq!(receipt["runner_kind"], RUNNER_KIND);
+    assert_eq!(receipt["runner_results_version"], 1);
     assert_eq!(receipt["interpreter"], "/venv/bin/python");
     let runner = &receipt["native_runner"];
     assert_eq!(runner["schema_version"], RUNNER_SCHEMA);

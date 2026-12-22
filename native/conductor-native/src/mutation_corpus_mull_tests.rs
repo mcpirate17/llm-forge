@@ -52,15 +52,8 @@ fn check(
         &campaign,
         receipt,
         &json!({}),
-        |path| {
-            Ok(if path == crate::mutation_native_runner::FINGERPRINT_KEY {
-                Some("e".repeat(64))
-            } else {
-                receipt["source_sha256"][path].as_str().map(str::to_owned)
-            })
-        },
-        |_| Ok(false),
-        None,
+        |path| Ok(receipt["source_sha256"][path].as_str().map(str::to_owned)),
+        native_runner::RunnerPolicy::ResultsVersion,
         expected,
     )
     .unwrap()

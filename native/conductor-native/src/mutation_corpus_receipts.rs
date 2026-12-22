@@ -29,41 +29,36 @@ fn python_status(value: &Value) -> String {
     }
 }
 /// Whether one receipt is usable for corpus reproducibility; this is not mutation PASS.
-/// The callbacks must independently bind current tree hashes and pinned lineage.
+/// The callback must independently bind current tree hashes.
 pub fn rejection(
     campaign: &Campaign<'_>,
     receipt: &Value,
     runner_components: &Value,
     source_hash: impl FnMut(&str) -> Result<Option<String>>,
-    lineage_accepts: impl FnMut(&Value) -> Result<bool>,
 ) -> Result<Option<String>> {
-    rejection_with_installed(
+    rejection_with_policy(
         campaign,
         receipt,
         runner_components,
         source_hash,
-        lineage_accepts,
-        None,
+        native_runner::RunnerPolicy::ResultsVersion,
     )
 }
 
-/// Installed identity must come from an independently held operator pin, after
-/// the caller proves the entire native source inventory is absent.
-pub fn rejection_with_installed(
+/// A pinned identity must come from an independently held operator pin.
+pub fn rejection_with_policy(
     campaign: &Campaign<'_>,
     receipt: &Value,
     runner_components: &Value,
     source_hash: impl FnMut(&str) -> Result<Option<String>>,
-    lineage_accepts: impl FnMut(&Value) -> Result<bool>,
-    installed: Option<&native_runner::InstalledIdentity>,
+    policy: native_runner::RunnerPolicy<'_>,
 ) -> Result<Option<String>> {
     rejection_with_supporting(
         campaign,
         receipt,
         runner_components,
         source_hash,
-        lineage_accepts,
-        installed,
+        policy,
         None,
     )
 }
@@ -294,14 +289,13 @@ pub fn rejection_with_supporting(
     campaign: &Campaign<'_>,
     receipt: &Value,
     runner_components: &Value,
-    mut source_hash: impl FnMut(&str) -> Result<Option<String>>,
-    mut lineage_accepts: impl FnMut(&Value) -> Result<bool>,
-    installed: Option<&native_runner::InstalledIdentity>,
+    source_hash: impl FnMut(&str) -> Result<Option<String>>,
+    policy: native_runner::RunnerPolicy<'_>,
     supporting: Option<&crate::mutation_cargo_supporting_binding::SupportingInputs>,
 ) -> Result<Option<String>> {
     ensure!(
         runner_components.is_object(),
-        "current runner components must be an object"
+        "pinned runner components must be an object"
     );
     let raw = receipt.as_object().context("receipt must be an object")?;
     let fest = requires_native_fest(campaign);
@@ -335,23 +329,22 @@ pub fn rejection_with_supporting(
         if let Some(reason) = native_runner::owned_cleanup_error(object) {
             return Ok(Some(reason));
         }
-        let current = source_hash(native_runner::FINGERPRINT_KEY)?;
-        let errors =
-            native_runner::errors_with_installed(object, |_| current.clone(), |_| false, installed);
+        let errors = native_runner::errors(object, policy);
         if let Some(reason) = errors.into_iter().next() {
             return Ok(Some(reason));
         }
     } else {
-        let Some(recorded) = object
-            .get("runner_components_sha256")
-            .and_then(Value::as_object)
-        else {
-            return Ok(Some("no runner component map".into()));
-        };
-        let recorded_value = Value::Object(recorded.clone());
-        if &recorded_value != runner_components && !lineage_accepts(&recorded_value)? {
+        if let Some(reason) = crate::mutation_runner_version::rejection(object)
+            .or_else(|| crate::mutation_runner_version::component_map_error(object))
+        {
+            return Ok(Some(reason));
+        }
+        if !crate::mutation_receipt::pinned_components_match(
+            runner_components.as_object().context("runner map")?,
+            &object["runner_components_sha256"],
+        ) {
             return Ok(Some(
-                "runner components match neither this runner nor any lineage entry".into(),
+                "runner components differ from the operator-pinned runner".into(),
             ));
         }
     }

@@ -15,7 +15,6 @@ therefore labelled NEW (would fail CI) or KNOWN (already in the baseline).
 
 ``_python_test_nodeids`` is imported rather than reimplemented: a third copy of
 the inventory rule would be a third thing to keep in agreement with CI.
-``mutation_scope`` is byte-pinned in runner lineage, so it is read, never edited.
 """
 
 from __future__ import annotations

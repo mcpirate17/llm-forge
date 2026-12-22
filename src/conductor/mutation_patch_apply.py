@@ -31,8 +31,8 @@ refused. That ordering is deliberate and is what keeps existing evidence valid:
 a refusal used to abort the whole campaign before any mutant executed, so no
 receipt can exist for a patch that reaches this code, and no outcome any receipt
 already records can change. Mutant application is therefore unchanged for every
-input that has ever produced a receipt -- a property the runner-lineage rules
-require, and one that is measured rather than asserted.
+input that has ever produced a receipt, so the runner results version did not have
+to rise -- a property that is measured rather than asserted.
 
 Verified differentially over the whole corpus: of 3,416 registered mutants,
 3,313 apply byte-identically under both, none disagree, and 24 that ``git

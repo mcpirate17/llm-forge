@@ -225,7 +225,6 @@ pub fn value_verdicts(
     root: &Path,
     campaigns: &[Bound<'_, PyAny>],
     receipts: &Value,
-    current: &Value,
 ) -> (Value, Value) {
     let result = audit(py)
         .getattr("_value_verdicts")
@@ -233,8 +232,6 @@ pub fn value_verdicts(
         .call1((
             PyList::new(py, campaigns).unwrap(),
             json_to_py(py, receipts),
-            json_to_py(py, current),
-            path(py, root),
             tree(py, root),
         ))
         .unwrap();

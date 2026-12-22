@@ -1,52 +1,25 @@
 //! Shared generated-receipt rules for ambient and trusted-captured inputs.
 use super::*;
 use crate::mutation_native_runner as native_runner;
-pub(super) fn generated_receipt_errors(
-    payload: &Map<String, Value>,
-    campaign: &CampaignContract,
-    context: &ValidationContext<'_>,
-) -> Vec<Rejection> {
-    generated_errors_with(
-        payload,
-        campaign,
-        context.runner,
-        |path| {
-            if path == native_runner::FINGERPRINT_KEY {
-                let files = crate::source_fingerprint::files(context.repo_root).ok()?;
-                crate::source_fingerprint::fingerprint(context.repo_root, &files).ok()
-            } else {
-                sha256_file(&binding_root(context, path).join(path))
-            }
-        },
-        |recorded| lineage_accepts(recorded, context.package_root),
-    )
-}
-/// `conductor/...` bindings resolve from the package's parent; native runner
-/// sources are spelled from the repository root.
-fn binding_root<'a>(context: &ValidationContext<'a>, path: &str) -> &'a Path {
-    if path.starts_with("native/") {
-        context.repo_root
-    } else {
-        context.package_root
-    }
-}
 pub(crate) fn generated_errors_with(
     payload: &Map<String, Value>,
     campaign: &CampaignContract,
-    runner: &RunnerState,
-    hash: impl Fn(&str) -> Option<String>,
-    lineage: impl Fn(Option<&Value>) -> bool,
+    pinned: Option<(&PinnedRunner, &BTreeMap<String, String>)>,
 ) -> Vec<Rejection> {
-    generated_errors_with_installed(payload, campaign, runner, hash, lineage, None, Ok(None))
+    generated_errors_with_policy(
+        payload,
+        campaign,
+        pinned,
+        native_runner::RunnerPolicy::ResultsVersion,
+        Ok(None),
+    )
 }
 
-pub(crate) fn generated_errors_with_installed(
+pub(crate) fn generated_errors_with_policy(
     payload: &Map<String, Value>,
     campaign: &CampaignContract,
-    runner: &RunnerState,
-    hash: impl Fn(&str) -> Option<String>,
-    lineage: impl Fn(Option<&Value>) -> bool,
-    installed: Option<&native_runner::InstalledIdentity>,
+    pinned: Option<(&PinnedRunner, &BTreeMap<String, String>)>,
+    policy: native_runner::RunnerPolicy<'_>,
     supporting: Result<Option<&crate::mutation_cargo_supporting_binding::SupportingInputs>, &str>,
 ) -> Vec<Rejection> {
     let mut errors = Vec::new();
@@ -101,12 +74,17 @@ pub(crate) fn generated_errors_with_installed(
         if let Some(detail) = native_runner::owned_cleanup_error(payload) {
             errors.push(reject(RejectionKind::SchemaError, detail));
         }
-        errors.extend(native_binding_errors(
-            payload, campaign, hash, lineage, installed,
-        ));
+        errors.extend(native_binding_errors(payload, campaign, policy));
     } else {
-        errors.extend(runner_errors_with(payload, runner, lineage));
-        errors.extend(binding_errors(payload, campaign, hash));
+        errors.extend(runner_errors_with(
+            payload,
+            pinned.map(|(runner, _)| runner),
+        ));
+        errors.extend(binding_errors(
+            payload,
+            campaign,
+            pinned.map(|(_, bindings)| bindings),
+        ));
     }
     errors.extend(survivor_errors(payload, campaign));
     errors.extend(generated_outcome_errors(payload));
@@ -305,20 +283,17 @@ fn identity_errors(payload: &Map<String, Value>, campaign: &CampaignContract) ->
     }
     errors
 }
-/// A native receipt pins the compiled runner, not the Python files that did
+/// A native receipt names the compiled runner, not the Python files that did
 /// not execute; the engine still has to be one this rule knows how to judge.
 fn native_binding_errors(
     payload: &Map<String, Value>,
     campaign: &CampaignContract,
-    hash: impl Fn(&str) -> Option<String>,
-    lineage: impl Fn(Option<&Value>) -> bool,
-    installed: Option<&native_runner::InstalledIdentity>,
+    policy: native_runner::RunnerPolicy<'_>,
 ) -> Vec<Rejection> {
-    let mut errors: Vec<Rejection> =
-        native_runner::errors_with_installed(payload, hash, lineage, installed)
-            .into_iter()
-            .map(|detail| reject(RejectionKind::RunnerMapMismatch, detail))
-            .collect();
+    let mut errors: Vec<Rejection> = native_runner::errors(payload, policy)
+        .into_iter()
+        .map(|detail| reject(RejectionKind::RunnerMapMismatch, detail))
+        .collect();
     if !matches!(
         campaign.mutation_engine.as_str(),
         "cargo-mutants" | "fest" | "mull"
@@ -336,54 +311,44 @@ fn unsupported_engine(campaign: &CampaignContract) -> Rejection {
         ),
     )
 }
+/// The core, scope-guard and adapter hashes a Python receipt records. They must be
+/// present and well formed; they are compared only with an operator-pinned runner.
 fn binding_errors(
     payload: &Map<String, Value>,
     campaign: &CampaignContract,
-    hash: impl Fn(&str) -> Option<String>,
+    pinned: Option<&BTreeMap<String, String>>,
 ) -> Vec<Rejection> {
     let mut errors = Vec::new();
+    let adapter = match campaign.mutation_engine.as_str() {
+        "cargo-mutants" => Some("conductor/mutation_engine_cargo.py"),
+        "fest" => Some("conductor/mutation_engine_fest.py"),
+        "mull" => Some("conductor/mutation_engine_mull.py"),
+        _ => {
+            errors.push(unsupported_engine(campaign));
+            None
+        }
+    };
     let bindings = [
         ("core_sha256", "conductor/mutation_engine_generated.py"),
         ("scope_guard_sha256", "conductor/mutation_run_scope.py"),
     ];
-    for (key, relative) in bindings {
-        let recorded = payload.get(key).and_then(Value::as_str);
-        let current = hash(relative);
-        if recorded.is_none_or(|value| value.trim().is_empty()) {
-            errors.push(reject(
-                RejectionKind::RunnerMapMismatch,
-                format!("{key} is missing"),
-            ));
-        } else if current.as_deref() != recorded {
-            errors.push(reject(
-                RejectionKind::RunnerMapMismatch,
-                format!("{key} hash mismatch"),
-            ));
-        }
-    }
-    let adapter_path = match campaign.mutation_engine.as_str() {
-        "cargo-mutants" => Some("conductor/mutation_engine_cargo.py"),
-        "fest" => Some("conductor/mutation_engine_fest.py"),
-        "mull" => Some("conductor/mutation_engine_mull.py"),
-        _ => None,
-    };
-    let recorded_adapter = payload.get("adapter_sha256").and_then(Value::as_str);
-    match adapter_path {
-        Some(relative) => {
-            let current_adapter = hash(relative);
-            if recorded_adapter.is_none_or(|value| value.trim().is_empty()) {
-                errors.push(reject(
-                    RejectionKind::RunnerMapMismatch,
-                    "adapter_sha256 is missing",
-                ));
-            } else if current_adapter.as_deref() != recorded_adapter {
-                errors.push(reject(
-                    RejectionKind::RunnerMapMismatch,
-                    "adapter_sha256 hash mismatch",
-                ));
+    for (key, relative) in bindings
+        .into_iter()
+        .chain(adapter.map(|relative| ("adapter_sha256", relative)))
+    {
+        let recorded = payload
+            .get(key)
+            .and_then(Value::as_str)
+            .filter(|value| !value.trim().is_empty());
+        let detail = match (recorded, pinned) {
+            (None, _) => format!("{key} is missing"),
+            (Some(hash), _) if !runner_version::is_sha256(hash) => format!("{key} is malformed"),
+            (Some(hash), Some(files)) if files.get(relative).map(String::as_str) != Some(hash) => {
+                format!("{key} hash mismatch")
             }
-        }
-        None => errors.push(unsupported_engine(campaign)),
+            _ => continue,
+        };
+        errors.push(reject(RejectionKind::RunnerMapMismatch, detail));
     }
     errors
 }

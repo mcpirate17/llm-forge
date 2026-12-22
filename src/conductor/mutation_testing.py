@@ -45,7 +45,6 @@ from conductor.mutation_campaign_model import (  # noqa: F401
     RECEIPT_SCHEMA,
     REPO_ROOT,
     RUNNER_COMPONENT_PATHS,
-    RUNNER_LINEAGE_PATH,
     SHA256_RE,
     Campaign,
     CommandResult,
@@ -53,7 +52,6 @@ from conductor.mutation_campaign_model import (  # noqa: F401
     PlannedMutation,
     RankedTest,
     _campaign_receipts,
-    _lineage_accepts,
     _load_registry,
     _native_json_call,
     _native_row,
@@ -464,18 +462,6 @@ def _native_campaign_contract(
     return payload
 
 
-def _native_runner_payload() -> dict[str, Any]:
-    try:
-        components = _runner_components_sha256()
-    except CampaignError as exc:
-        return {"components": None, "error": str(exc), "mutation_testing_sha256": None}
-    return {
-        "components": components,
-        "error": None,
-        "mutation_testing_sha256": components["conductor/mutation_testing.py"],
-    }
-
-
 def _native_anchor_payload(repo_root: Path, anchor_repo: Path | None) -> dict[str, str]:
     return {
         "repo": str((anchor_repo or repo_root).resolve()),
@@ -498,13 +484,11 @@ def _receipt_errors(
         "validate_mutation_receipt_native",
         {
             "repo_root": str(repo_root.resolve()),
-            "package_root": str(runner_component_root()),
             "anchor_repo": str((anchor_repo or repo_root).resolve()),
             "campaign": _native_campaign_contract(campaign, repo_root=repo_root),
             "receipt": dict(receipt),
             "receipt_path": None if receipt_path is None else str(receipt_path),
             "receipt_bytes": (None if receipt_bytes is None else list(receipt_bytes)),
-            "runner": _native_runner_payload(),
             "anchor": _native_anchor_payload(repo_root, anchor_repo),
         },
     )
@@ -525,9 +509,9 @@ def receipt_drift(
     """Return the campaigns that hold no receipt the evidence gate would accept.
 
     `source_drift` compares a manifest's pins against the tree, so it is blind to
-    everything that ages a RECEIPT rather than a manifest: a runner component moved
-    (a receipt records the component hashes that produced it), or the manifest itself
-    was repaired (a receipt pins `manifest_sha256`). `repin` reported CLEAN over
+    everything that ages a RECEIPT rather than a manifest: the minimum accepted runner
+    results version rose past the one the receipt records, or the manifest itself was
+    repaired (a receipt pins `manifest_sha256`). `repin` reported CLEAN over
     exactly that evidence and left the gate to discover it later, under the misleading
     name "missing mutation receipt".
 
@@ -606,7 +590,6 @@ def _native_verification_request(
     )
     return {
         "repo_root": str(root),
-        "package_root": str(runner_component_root()),
         "registry_path": registry_relative,
         "canonical_test_patterns": list(CANONICAL_TEST_PATTERNS),
         "receipt_directories": list(directories),
@@ -617,7 +600,6 @@ def _native_verification_request(
             for path in python_scope_paths
         },
         "campaigns_override": None,
-        "runner": _native_runner_payload(),
         "anchor": _native_anchor_payload(repo_root, anchor_repo),
     }
 

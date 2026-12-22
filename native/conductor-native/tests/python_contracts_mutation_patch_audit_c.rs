@@ -17,19 +17,6 @@ use std::fs;
 use std::path::Path;
 use support::{module, path, AttrPatch};
 
-fn evidence_env(py: Python<'_>, root: &Path) -> (Value, Vec<AttrPatch>) {
-    let current = f::current();
-    let patches = vec![
-        f::patch_constant(py, "runner_component_root", &path(py, root)),
-        f::patch_constant(
-            py,
-            "_runner_components_sha256",
-            &f::json_to_py(py, &current),
-        ),
-    ];
-    (current, patches)
-}
-
 fn repro(py: Python<'_>, root: &Path, campaigns: &[Bound<'_, PyAny>]) -> Value {
     let kwargs = PyDict::new(py);
     kwargs.set_item("repo_root", path(py, root)).unwrap();
@@ -53,18 +40,11 @@ fn receipt_rejection(
     root: &Path,
     campaign: &Bound<'_, PyAny>,
     receipt: &Value,
-    current: &Value,
 ) -> Option<String> {
     f::audit(py)
         .getattr("_receipt_rejection")
         .unwrap()
-        .call1((
-            f::json_to_py(py, receipt),
-            f::json_to_py(py, current),
-            path(py, root),
-            f::tree(py, root),
-            campaign,
-        ))
+        .call1((f::json_to_py(py, receipt), f::tree(py, root), campaign))
         .unwrap()
         .extract()
         .unwrap()
@@ -121,41 +101,37 @@ fn patch_corpus_root(py: Python<'_>, root: &Path) -> AttrPatch {
 }
 
 #[test]
-fn audit_reproducibility_resolves_lineage_from_runner_component_root() {
+fn an_older_runner_receipt_is_accepted_with_an_advisory() {
     let case = f::isolated_case();
-    let repo = case.root().join("repo");
-    let package = case.root().join("elsewhere/src");
-    fs::create_dir_all(repo.join("receipts")).unwrap();
-    fs::create_dir_all(package.join("conductor")).unwrap();
-    let recorded = json!({"conductor/mutation_testing.py":"b".repeat(64)});
-    let current = f::current();
-    fs::write(
-        package.join("conductor/mutation_runner_lineage.json"),
-        json!({"schema_version":1,"entries":[{"runner_components_sha256":recorded}]}).to_string(),
-    )
-    .unwrap();
-    assert!(!repo.join("conductor/mutation_runner_lineage.json").exists());
-    f::receipt(
-        &repo,
-        "corpus",
-        &json!({"campaign_id":"corpus","status":"PASS","runner_components_sha256":recorded}),
-    );
     Python::attach(|py| {
-        let campaign = f::campaign(py, &repo, "corpus", &[]);
-        let _current = f::patch_constant(
-            py,
-            "_runner_components_sha256",
-            &f::json_to_py(py, &current),
-        );
-        let package_root = f::patch_constant(py, "runner_component_root", &path(py, &package));
-        let good = repro(py, &repo, std::slice::from_ref(&campaign));
-        assert_eq!(good["uncovered_campaigns"], 0);
-        assert_eq!(good["evidence"], json!([]));
-        drop(package_root);
-        let _repo_root = f::patch_constant(py, "runner_component_root", &path(py, &repo));
-        let bad = repro(py, &repo, &[campaign]);
-        assert_eq!(bad["uncovered_campaigns"], 1);
-        assert_eq!(bad["evidence"][0]["reason"], "NO_ACCEPTABLE_RECEIPT");
+        let campaign = f::campaign(py, case.root(), "corpus", &[]);
+        let judge = |version: Option<u64>| {
+            // These hashes match no runner file on disk.
+            let mut payload = f::value_receipt(&f::current(), Value::Null, "20260905T000000Z");
+            payload["campaign_id"] = json!("corpus");
+            if let Some(version) = version {
+                payload["runner_results_version"] = json!(version);
+            }
+            f::receipt(case.root(), "corpus", &payload);
+            repro(py, case.root(), std::slice::from_ref(&campaign))
+        };
+        let older = judge(None);
+        assert_eq!(older["evidence"], json!([]));
+        assert_eq!(older["older_runner_receipts"][0]["campaign_id"], "corpus");
+        assert!(older["older_runner_receipts"][0]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("older runner"));
+        let current = judge(Some(1));
+        assert_eq!(current["evidence"], json!([]));
+        assert_eq!(current["older_runner_receipts"], json!([]));
+        let below = judge(Some(0));
+        assert_eq!(below["evidence"][0]["reason"], "NO_ACCEPTABLE_RECEIPT");
+        assert!(below["evidence"][0]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("re-run this campaign"));
+        assert_eq!(below["older_runner_receipts"], json!([]));
     });
 }
 
@@ -164,28 +140,23 @@ fn a_receipt_pinning_other_bytes_is_not_evidence() {
     let case = f::isolated_case();
     f::git_repo(case.root());
     Python::attach(|py| {
-        let (current, _env) = evidence_env(py, case.root());
+        let current = f::current();
         let digest = f::sha256(py, &case.root().join("source.py"));
         let campaign = f::campaign(py, case.root(), "corpus", &[]);
         let fresh = json!({"campaign_id":"corpus","status":"PASS",
-            "runner_components_sha256":current,"source_sha256":{"source.py":digest}});
+            "runner_sha256":current["conductor/mutation_testing.py"],"runner_components_sha256":current,"source_sha256":{"source.py":digest}});
         let mut stale = fresh.clone();
         stale["source_sha256"] = json!({"source.py":"b".repeat(64)});
         assert_eq!(
-            receipt_rejection(py, case.root(), &campaign, &stale, &current),
+            receipt_rejection(py, case.root(), &campaign, &stale),
             Some("source hashes differ from this tree: ['source.py']".to_owned())
         );
-        assert_eq!(
-            receipt_rejection(py, case.root(), &campaign, &fresh, &current),
-            None
-        );
+        assert_eq!(receipt_rejection(py, case.root(), &campaign, &fresh), None);
         let mut absent = fresh.clone();
         absent["source_sha256"] = json!({"gone.py":digest});
-        assert!(
-            receipt_rejection(py, case.root(), &campaign, &absent, &current)
-                .unwrap()
-                .contains("gone.py")
-        );
+        assert!(receipt_rejection(py, case.root(), &campaign, &absent)
+            .unwrap()
+            .contains("gone.py"));
         f::receipt(case.root(), "stale", &stale);
         let result = repro(py, case.root(), std::slice::from_ref(&campaign));
         assert_eq!(result["uncovered_campaigns"], 1);
@@ -199,10 +170,7 @@ fn a_receipt_pinning_other_bytes_is_not_evidence() {
             &campaign,
             &json!({"source_symbols":{"source.py":{"VALUE":digest}}}),
         );
-        assert_eq!(
-            receipt_rejection(py, case.root(), &symbol, &stale, &current),
-            None
-        );
+        assert_eq!(receipt_rejection(py, case.root(), &symbol, &stale), None);
     });
 }
 
@@ -211,13 +179,13 @@ fn one_stale_hash_fails_the_whole_audit() {
     let case = f::isolated_case();
     f::git_repo(case.root());
     Python::attach(|py| {
-        let (current, _env) = evidence_env(py, case.root());
+        let current = f::current();
         let campaign = f::campaign(py, case.root(), "corpus", &[]);
         f::receipt(
             case.root(),
             "run",
             &json!({"campaign_id":"corpus","status":"PASS",
-            "runner_components_sha256":current,"source_sha256":{"source.py":"b".repeat(64)}}),
+            "runner_sha256":current["conductor/mutation_testing.py"],"runner_components_sha256":current,"source_sha256":{"source.py":"b".repeat(64)}}),
         );
         let loaded = PyTuple::new(
             py,
@@ -388,7 +356,7 @@ fn unpinned_changed_files_fail_the_whole_audit() {
     let case = f::isolated_case();
     f::git_repo(case.root());
     Python::attach(|py| {
-        let (current, _env) = evidence_env(py, case.root());
+        let current = f::current();
         let covered = f::replace(
             py,
             &f::campaign(py, case.root(), "covered", &[]),
@@ -398,7 +366,7 @@ fn unpinned_changed_files_fail_the_whole_audit() {
             case.root(),
             "covered",
             &json!({"campaign_id":"covered", "status":"PASS",
-            "runner_components_sha256":current,
+            "runner_sha256":current["conductor/mutation_testing.py"],"runner_components_sha256":current,
             "source_sha256":{"source.py":f::sha256(py, &case.root().join("source.py"))}}),
         );
         let loaded = PyTuple::new(
@@ -466,7 +434,6 @@ fn value_verdicts_read_slim_receipts_the_same_as_legacy() {
                 case.root(),
                 std::slice::from_ref(&measured),
                 &json!({"measured":[compact]}),
-                &current,
             );
             assert_eq!(unmeasured, json!([]));
             assert_eq!(

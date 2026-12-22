@@ -68,7 +68,6 @@ impl Fixture {
             repo: &self.repo,
             package_root: &self.package,
             output: &self.output,
-            lineage: None,
             external_invariant_probe: None,
             exclude_roots: &[],
         }
@@ -123,13 +122,12 @@ fn runner_bundle_exact_schema_hashes_installed_bytes_and_private_output() {
             "bindings",
             "components",
             "external_invariant_probe",
-            "lineage",
             "package_root",
             "schema_version",
             "symbol_hash_protocol"
         ]
     );
-    assert!(value["lineage"].is_null() && value["external_invariant_probe"].is_null());
+    assert!(value["external_invariant_probe"].is_null());
     assert_eq!(
         fs::metadata(&fixture.output).unwrap().mode() & 0o7777,
         0o600
@@ -144,27 +142,18 @@ fn runner_bundle_exact_schema_hashes_installed_bytes_and_private_output() {
 }
 
 #[test]
-fn runner_bundle_optional_lineage_and_native_probe_are_byte_pins() {
+fn runner_bundle_optional_native_probe_is_a_byte_pin() {
     let fixture = Fixture::new();
-    let lineage = fixture
-        .package
-        .join("conductor/mutation_runner_lineage.json");
     let probe = fixture.package.join("bin/invariant-probe");
-    write(&lineage, b"{\"transitions\":[]}\n", 0o600);
     write(
         &probe,
         b"\x7fELFtest shared library fixture, never loaded",
         0o644,
     );
     let mut request = fixture.request();
-    request.lineage = Some(&lineage);
     request.external_invariant_probe = Some(&probe);
     generate(request).unwrap();
     let manifest: Manifest = serde_json::from_slice(&fs::read(&fixture.output).unwrap()).unwrap();
-    assert_eq!(
-        manifest.lineage.unwrap().sha256,
-        format!("{:x}", Sha256::digest(fs::read(lineage).unwrap()))
-    );
     assert_eq!(
         manifest.external_invariant_probe.unwrap().sha256,
         format!("{:x}", Sha256::digest(fs::read(probe).unwrap()))
@@ -231,8 +220,21 @@ fn runner_bundle_enforces_source_file_probe_and_aggregate_bounds() {
             .set_len(MAX_SOURCE_BYTES as u64)
             .unwrap();
     }
-    // Exactly32MiB of sources leaves no room for the manifest itself.
-    assert!(generate(fixture.request()).is_err());
+    // An individually allowed probe takes the bundle over the aggregate bound.
+    let sources = MAX_SOURCE_BYTES * (COMPONENTS.len() + BINDINGS.len());
+    let filler = fixture.package.join("filler");
+    write(&filler, b"\x7fELF", 0o700);
+    let filler_bytes = MAX_TOTAL_BYTES - sources + 1;
+    assert!(filler_bytes <= MAX_PROBE_BYTES);
+    fs::OpenOptions::new()
+        .write(true)
+        .open(&filler)
+        .unwrap()
+        .set_len(filler_bytes as u64)
+        .unwrap();
+    let mut request = fixture.request();
+    request.external_invariant_probe = Some(&filler);
+    assert!(generate(request).is_err());
     fixture.no_output();
     for key in COMPONENTS.iter().chain(BINDINGS.iter()) {
         write(&fixture.package.join(key), b"small", 0o600);
@@ -260,10 +262,10 @@ fn runner_bundle_refuses_interpreted_probe_and_outside_optional_file() {
     request.external_invariant_probe = Some(&probe);
     assert!(generate(request).is_err());
     fixture.no_output();
-    let outside = fixture.repo.parent().unwrap().join("outside.json");
-    write(&outside, b"{}", 0o600);
+    let outside = fixture.repo.parent().unwrap().join("outside.so");
+    write(&outside, b"\x7fELFoutside the package", 0o600);
     let mut request = fixture.request();
-    request.lineage = Some(&outside);
+    request.external_invariant_probe = Some(&outside);
     assert!(generate(request).is_err());
     fixture.no_output();
 }

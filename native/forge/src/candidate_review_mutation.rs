@@ -31,6 +31,7 @@ use crate::{
     candidate_test_selection::{self, inputs::Inputs},
 };
 use anyhow::{ensure, Context as _, Result};
+use conductor_native::mutation_native_runner::RunnerPolicy;
 use git::GitInputs;
 use inputs::Capture;
 use serde_json::{json, Map, Value};
@@ -434,7 +435,7 @@ impl<'a> Build<'a> {
         let runtime = self
             .bundle
             .as_ref()
-            .map(|b| json!({"runner":b.runner,"binding_sha256":b.bindings,"lineage":b.lineage}));
+            .map(|b| json!({"runner":b.runner,"binding_sha256":b.bindings}));
         let native_fingerprint = if catalog.has_native_receipts {
             let fingerprint = self.capture.native_source_fingerprint()?;
             if fingerprint.is_none() {
@@ -444,11 +445,16 @@ impl<'a> Build<'a> {
         } else {
             None
         };
+        // Outside Forge's own tree a review still needs the operator's runner pin.
+        let policy = match &self.native {
+            Some(native) => RunnerPolicy::Pinned(native.identity()),
+            None if native_fingerprint.is_some() => RunnerPolicy::ResultsVersion,
+            None => RunnerPolicy::PinRequired,
+        };
         let supporting_capture = crate::mutation_cargo_supporting::required_for(
             &catalog.contracts,
             &catalog.receipts,
-            || Ok(native_fingerprint.clone()),
-            self.native.as_ref().map(native::Identity::identity),
+            policy,
         )
         .and_then(|required| {
             required
@@ -463,8 +469,7 @@ impl<'a> Build<'a> {
         let workspace_required = crate::mutation_cargo_supporting::workspace_required_for(
             &catalog.contracts,
             &catalog.receipts,
-            || Ok(native_fingerprint.clone()),
-            self.native.as_ref().map(native::Identity::identity),
+            policy,
         )?;
         let workspace = crate::mutation_cargo_supporting::capture_workspace_profiles(
             workspace_required,
@@ -482,7 +487,7 @@ impl<'a> Build<'a> {
         let verified=conductor_native::mutation_evidence::verify_captured_native_with_supporting_profiles(&json!({"candidate_paths":paths,"campaigns":catalog.contracts,
             "runtime":runtime,"broken_campaigns":catalog.broken,"malformed_receipts":catalog.malformed}),&catalog.receipts,
             |path,bytes,contract|anchor::prove(&mut self.git,path,bytes,contract,ctx.grandfather).map_err(|e|format!("{e:#}")),
-            native_fingerprint.as_deref(), self.native.as_ref().map(native::Identity::identity), supporting, Some(&workspace_bindings)).map_err(anyhow::Error::msg)?;
+            policy, supporting, Some(&workspace_bindings)).map_err(anyhow::Error::msg)?;
         self.payload = verified.result;
         self.update_receipt_findings(&states, paths, &registry.path)?;
         self.values = Some(value::Values::new(

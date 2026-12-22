@@ -12,21 +12,19 @@ use crate::mutation_manifest::{
     read_json_object, safe_relative, string_list, BrokenCampaign, CampaignContract,
 };
 use crate::mutation_receipt::{
-    campaign_scope_error, load_receipts, receipt_errors, AnchorConfig, Receipt, Rejection,
-    RejectionKind, RunnerState, ValidationContext,
+    campaign_scope_error, load_receipts, receipt_errors, AnchorConfig, PinnedRunner, Receipt,
+    Rejection, RejectionKind, ValidationContext,
 };
 
 #[derive(Debug, Deserialize)]
 struct VerificationRequest {
     repo_root: String,
-    package_root: String,
     registry_path: String,
     canonical_test_patterns: Vec<String>,
     receipt_directories: Vec<String>,
     candidate_paths: Vec<String>,
     symbol_hashes: HashMap<String, HashMap<String, String>>,
     campaigns_override: Option<Vec<CampaignContract>>,
-    runner: RunnerState,
     anchor: AnchorConfig,
 }
 
@@ -152,15 +150,20 @@ fn evaluate_test_path_with<'a>(
         (left.0.as_str(), left.1.as_str()).cmp(&(right.0.as_str(), right.1.as_str()))
     });
     if let Some((_, _, campaign, receipt)) = candidates.last() {
-        return (
-            Some(json!({
-                "path": test_path,
-                "campaign_id": campaign.campaign_id,
-                "receipt": receipt.relative,
-                "scope": campaign.test_scopes.get(test_path).cloned().unwrap_or(Value::Null),
-            })),
-            None,
-        );
+        let mut row = json!({
+            "path": test_path,
+            "campaign_id": campaign.campaign_id,
+            "receipt": receipt.relative,
+            "scope": campaign.test_scopes.get(test_path).cloned().unwrap_or(Value::Null),
+        });
+        if let Some(notice) = receipt
+            .value
+            .as_object()
+            .and_then(crate::mutation_runner_version::advisory)
+        {
+            row["runner_advisory"] = Value::String(notice);
+        }
+        return (Some(row), None);
     }
     if matching.is_empty() {
         report_broken(broken, counts, &mut rejections);
@@ -197,7 +200,6 @@ pub fn verify(request: &Value) -> Result<Value, String> {
     let request: VerificationRequest =
         serde_json::from_value(request.clone()).map_err(|error| error.to_string())?;
     let root = lexical_absolute(Path::new(&request.repo_root))?;
-    let package_root = lexical_absolute(Path::new(&request.package_root))?;
     let anchor = lexical_absolute(Path::new(&request.anchor.repo))?;
     let registry = root.join(safe_relative(&request.registry_path, "mutation registry")?);
     let candidate_paths: BTreeSet<String> = request.candidate_paths.iter().cloned().collect();
@@ -214,9 +216,7 @@ pub fn verify(request: &Value) -> Result<Value, String> {
     let (receipts, malformed) = load_receipts(&root, &request.receipt_directories)?;
     let context = ValidationContext {
         repo_root: &root,
-        package_root: &package_root,
         anchor_repo: &anchor,
-        runner: &request.runner,
         anchor: &request.anchor,
     };
 
@@ -282,11 +282,6 @@ pub use inputs::{parse_request, validate_generated_captured};
 pub fn validate_receipt(request: &Value) -> Result<Value, String> {
     admit(request)?;
     crate::mutation_receipt::validate(request)
-}
-/// Ambient compatibility lineage observation, not authenticated runtime identity.
-pub fn runner_lineage_accepts(request: &Value) -> Result<bool, String> {
-    admit(request)?;
-    crate::mutation_receipt::accepts_lineage(request)
 }
 #[cfg(test)]
 #[path = "mutation_verifier_tests.rs"]
@@ -482,8 +477,3 @@ pub fn legacy_anchor_registry_path() -> String {
 #[cfg(test)]
 #[path = "mutation_capture_tests.rs"]
 mod capture_tests;
-
-/// Check a held, caller-verified lineage payload against recorded runner components.
-pub fn captured_lineage_accepts(recorded: &Value, lineage: &Value) -> bool {
-    crate::mutation_receipt::lineage_payload_accepts(Some(recorded), lineage)
-}

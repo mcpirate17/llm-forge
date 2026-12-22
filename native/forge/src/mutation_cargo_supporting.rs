@@ -1,6 +1,7 @@
 //! Held ordinary Cargo discovery inputs; no compiler/runtime closure claim.
 use crate::candidate_inputs::{BoundFile, DirectoryBinding};
 use anyhow::{ensure, Result};
+use conductor_native::mutation_native_runner::RunnerPolicy;
 use conductor_native::{
     mutation_cargo_supporting, mutation_cargo_supporting_binding::SupportingInputs,
 };
@@ -111,8 +112,7 @@ pub(crate) fn confined_mull(contract: &serde_json::Value) -> bool {
 fn eligible_receipt(
     receipt: &conductor_native::mutation_evidence::CapturedReceipt,
     contracts: &[serde_json::Value],
-    native_fingerprint: &mut impl FnMut() -> Result<Option<String>>,
-    installed: Option<&conductor_native::mutation_native_runner::InstalledIdentity>,
+    policy: RunnerPolicy<'_>,
 ) -> Result<Option<String>> {
     use conductor_native::mutation_native_runner as native;
     let Ok(value) = serde_json::from_str::<serde_json::Value>(&receipt.text) else {
@@ -173,9 +173,7 @@ fn eligible_receipt(
     if !eligible_contract(contract) {
         return Ok(None);
     }
-    let current = native_fingerprint()?;
-    if !native::errors_with_installed(object, |_| current.clone(), |_| false, installed).is_empty()
-    {
+    if !native::errors(object, policy).is_empty() {
         return Ok(None);
     }
     Ok(Some(id.to_owned()))
@@ -185,16 +183,14 @@ fn eligible_receipt(
 pub(crate) fn required_for(
     contracts: &[serde_json::Value],
     receipts: &[conductor_native::mutation_evidence::CapturedReceipt],
-    mut native_fingerprint: impl FnMut() -> Result<Option<String>>,
-    installed: Option<&conductor_native::mutation_native_runner::InstalledIdentity>,
+    policy: RunnerPolicy<'_>,
 ) -> Result<Option<BTreeMap<String, String>>> {
     if !contracts.iter().any(eligible_contract) {
         return Ok(None);
     }
     let mut native_ids = std::collections::BTreeSet::new();
     for receipt in receipts {
-        if let Some(id) = eligible_receipt(receipt, contracts, &mut native_fingerprint, installed)?
-        {
+        if let Some(id) = eligible_receipt(receipt, contracts, policy)? {
             native_ids.insert(id);
         }
     }
@@ -235,16 +231,14 @@ pub(crate) struct WorkspaceRequired {
 pub(crate) fn workspace_required_for(
     contracts: &[serde_json::Value],
     receipts: &[conductor_native::mutation_evidence::CapturedReceipt],
-    mut native_fingerprint: impl FnMut() -> Result<Option<String>>,
-    installed: Option<&conductor_native::mutation_native_runner::InstalledIdentity>,
+    policy: RunnerPolicy<'_>,
 ) -> Result<BTreeMap<String, Result<WorkspaceRequired, String>>> {
     if !contracts.iter().any(eligible_contract) {
         return Ok(BTreeMap::new());
     }
     let mut eligible = std::collections::BTreeSet::new();
     for receipt in receipts {
-        if let Some(id) = eligible_receipt(receipt, contracts, &mut native_fingerprint, installed)?
-        {
+        if let Some(id) = eligible_receipt(receipt, contracts, policy)? {
             eligible.insert(id);
         }
     }

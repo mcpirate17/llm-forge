@@ -1,5 +1,5 @@
 #![cfg(feature = "python-compat-tests")]
-//! Campaign model conversion, drift, and runner lineage contracts.
+//! Campaign model conversion, drift, and package-root contracts.
 
 #[path = "python_contracts/support.rs"]
 #[allow(dead_code)]
@@ -448,61 +448,5 @@ fn runner_component_root_is_repo_root_in_flat_layout() {
             .extract()
             .unwrap();
         assert_eq!(root, case.root().join("repo").canonicalize().unwrap());
-    });
-}
-
-#[test]
-fn lineage_reads_record_relative_to_package_root_only() {
-    let case = Case::new();
-    let package_root = case.mkdir("src/conductor").parent().unwrap().to_path_buf();
-    let recorded = json!({"conductor/mutation_testing.py":"0".repeat(64)});
-    let lineage = json!({"schema_version":1,
-        "entries":[{"runner_components_sha256":recorded}]});
-    case.write(
-        "src/conductor/mutation_runner_lineage.json",
-        &lineage.to_string(),
-    );
-    Python::attach(|py| {
-        let model = module(py, "conductor.mutation_campaign_model");
-        let accepts = model.getattr("_lineage_accepts").unwrap();
-        assert!(accepts
-            .call1((py_json(py, &recorded), path(py, &package_root)))
-            .unwrap()
-            .extract::<bool>()
-            .unwrap());
-        assert!(!accepts
-            .call1((py_json(py, &recorded), path(py, case.root())))
-            .unwrap()
-            .extract::<bool>()
-            .unwrap());
-    });
-}
-
-#[test]
-fn lineage_refuses_undeclared_map_and_none() {
-    let case = Case::new();
-    let package_root = case.mkdir("src/conductor").parent().unwrap().to_path_buf();
-    let lineage = json!({"schema_version":1,
-        "entries":[{"runner_components_sha256":{"a":"1".repeat(64)}}]});
-    case.write(
-        "src/conductor/mutation_runner_lineage.json",
-        &lineage.to_string(),
-    );
-    Python::attach(|py| {
-        let model = module(py, "conductor.mutation_campaign_model");
-        let accepts = model.getattr("_lineage_accepts").unwrap();
-        assert!(!accepts
-            .call1((
-                py_json(py, &json!({"a":"2".repeat(64)})),
-                path(py, &package_root)
-            ))
-            .unwrap()
-            .extract::<bool>()
-            .unwrap());
-        assert!(!accepts
-            .call1((py.None(), path(py, &package_root)))
-            .unwrap()
-            .extract::<bool>()
-            .unwrap());
     });
 }

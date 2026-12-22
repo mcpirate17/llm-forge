@@ -106,6 +106,7 @@ pub mod mutation_patch_anchor;
 pub mod mutation_plan;
 #[cfg(feature = "source-analysis")]
 mod mutation_receipt;
+pub mod mutation_runner_version;
 #[cfg(feature = "source-analysis")]
 pub mod mutation_rust_value_contract;
 pub mod mutation_snapshot_inputs;
@@ -205,7 +206,7 @@ fn conductor_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     git_source::register(module)?;
     mutation_coverage::register(module)?;
     mutation_evidence::register(module)?;
-    mutation_native_runner::register(module)?;
+    mutation_runner_version::register(module)?;
     mutation_plan::register(module)?;
     mutation_value_py::register(module)?;
     native_reuse::register(module)?;

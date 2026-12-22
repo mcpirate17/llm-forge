@@ -197,12 +197,11 @@ fn status_passes(payload: &Value) -> bool {
 /// every receipt superseded by a kept one of the same `campaign_id` has its
 /// detail replaced by a pointer to it. Which receipt is kept is the audit's
 /// decision, not the clock's: `mutation_patch_audit._acceptable_receipt`
-/// rejects a newer receipt whose runner components match neither this runner
-/// nor any lineage entry (a parallel slice's clone, say) while accepting an
+/// may reject a newer receipt (its source moved on, say) while accepting an
 /// older sibling, so the caller passes the per-campaign keep-set it computed
 /// with the audit's own predicate; `None` falls back to the (passing-status,
 /// then greatest `generated_at`, first sorted filename on ties) heuristic,
-/// which is right whenever no receipt was rejected for lineage.
+/// which is right whenever no receipt was rejected.
 /// Returns the before/after byte totals and per-kind counts.
 pub fn compact_directory(
     root: &Path,
@@ -567,8 +566,7 @@ mod evidence_gate_tests {
     use super::{slim_receipt, supersede_detail, DETAIL_KEY};
     use crate::mutation_manifest::CampaignContract;
     use crate::mutation_receipt::{
-        receipt_errors, rejection_details, AnchorConfig, Receipt, Rejection, RunnerState,
-        ValidationContext,
+        receipt_errors, rejection_details, AnchorConfig, Receipt, Rejection, ValidationContext,
     };
 
     const MANIFEST: &str = "conductor/mutation_campaigns/subject_fest_20260906.json";
@@ -644,6 +642,9 @@ mod evidence_gate_tests {
             "manifest_sha256": campaign.manifest_sha256,
             "source_sha256": campaign.source_sha256,
             "test_sha256": campaign.test_sha256,
+            "runner_results_version": 1,
+            "runner_sha256": binding,
+            "runner_components_sha256": {"conductor/mutation_testing.py": binding},
             "core_sha256": binding,
             "adapter_sha256": binding,
             "scope_guard_sha256": binding,
@@ -671,13 +672,8 @@ mod evidence_gate_tests {
 
     /// Validate a receipt value through the gate's own seam, exactly as
     /// `verify_mutation_evidence_native` and `validate_mutation_receipt_native`
-    /// do; no runner components on disk isolates these tests to the shapes.
+    /// do.
     fn gate_rejections(root: &Path, value: Value) -> Vec<Rejection> {
-        let runner = RunnerState {
-            components: None,
-            error: None,
-            mutation_testing_sha256: None,
-        };
         let anchor = AnchorConfig {
             repo: String::new(),
             commit: String::new(),
@@ -687,9 +683,7 @@ mod evidence_gate_tests {
         };
         let context = ValidationContext {
             repo_root: root,
-            package_root: root,
             anchor_repo: Path::new("/nonexistent"),
-            runner: &runner,
             anchor: &anchor,
         };
         let receipt = Receipt {

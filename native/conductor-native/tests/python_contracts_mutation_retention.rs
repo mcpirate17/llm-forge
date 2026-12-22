@@ -592,13 +592,12 @@ fn audit_runner_failure_refuses_sweep() {
         let _cited = AttrPatch::replace(&retention(py), "cited_receipts", empty.as_any());
         let fail = PyCFunction::new_closure(py, None, None, |_, _| -> PyResult<Py<PyAny>> {
             Err(pyo3::exceptions::PyRuntimeError::new_err(
-                "runner components unreadable",
+                "audited tree unreadable",
             ))
         })
         .unwrap();
         let audit = module(py, "conductor.mutation_patch_audit");
-        let _hashes =
-            AttrPatch::replace(audit.as_any(), "_runner_components_sha256", fail.as_any());
+        let _judge = AttrPatch::replace(audit.as_any(), "ReceiptJudge", fail.as_any());
         retention_error(
             py,
             plan(py, case.root(), &[]).unwrap_err(),
@@ -657,14 +656,7 @@ fn audited_receipts_uses_real_manifest_and_rejection_predicate() {
     Python::attach(|py| {
         fixture(py, &case);
         manifest(py, case.root(), "alpha", None);
-        let audit = module(py, "conductor.mutation_patch_audit");
-        let hashes = PyCFunction::new_closure(py, None, None, |args, _| -> PyResult<Py<PyAny>> {
-            Ok(json_to_py(args.py(), &json!({"runner":"sha"})).unbind())
-        })
-        .unwrap();
-        let _patch =
-            AttrPatch::replace(audit.as_any(), "_runner_components_sha256", hashes.as_any());
-        let mut good_payload = json!({"campaign_id":"alpha","status":"PASS","generated_at":LATE,"name":"alpha_good","runner_components_sha256":{"runner":"sha"}});
+        let mut good_payload = json!({"campaign_id":"alpha","status":"PASS","generated_at":LATE,"name":"alpha_good","runner_components_sha256":{"conductor/mutation_testing.py":"a".repeat(64)}});
         let good = write_json(
             &case
                 .root()

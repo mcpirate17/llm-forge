@@ -17,18 +17,8 @@ fn generated_pass_cannot_carry_partial_engine_diagnostics() {
                 // The existing override helper uses null to remove a key.
                 // Insert directly so null still tests diagnostic presence.
                 payload.insert(key.into(), value.clone());
-                let runner = RunnerState {
-                    components: None,
-                    error: None,
-                    mutation_testing_sha256: None,
-                };
-                let found = crate::mutation_receipt::captured_generated_errors(
-                    &payload,
-                    &campaign(),
-                    &runner,
-                    |_| None,
-                    |_| false,
-                );
+                let found =
+                    crate::mutation_receipt::captured_generated_errors(&payload, &campaign(), None);
                 assert!(
                     found
                         .iter()

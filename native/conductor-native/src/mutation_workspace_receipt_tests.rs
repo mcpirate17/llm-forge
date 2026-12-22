@@ -262,7 +262,6 @@ fn engine_file_arguments_bind_the_complete_verified_source_set() {
 #[cfg(feature = "source-analysis")]
 fn generated_fixture() -> (
     crate::mutation_manifest::CampaignContract,
-    crate::mutation_receipt::RunnerState,
     crate::mutation_cargo_supporting_binding::SupportingInputs,
     Map<String, Value>,
 ) {
@@ -272,11 +271,6 @@ fn generated_fixture() -> (
         "ranked_tests":[],"ranked_test_paths":[],"planned_mutations":[],"mutations":[],"test_argv":argv,"timeout_seconds":60,"blocked_process_substrings":[],"poll_seconds":0,
         "environment":{},"host_read_dependencies":[],"execution_profile":"cargo-workspace-v3","workspace_selector":selector,"value_analysis_payload":null,"value_analysis":null,
         "source_drifted":false,"generated":true,"survivor_baseline":[],"test_sha256":{"tests/a.rs":"b".repeat(64)}})).unwrap();
-    let runner = crate::mutation_receipt::RunnerState {
-        components: None,
-        error: None,
-        mutation_testing_sha256: None,
-    };
     let supporting = crate::mutation_cargo_supporting_binding::SupportingInputs {
         schema_version: 2,
         algorithm: "sha256-framed-path-content-v1".into(),
@@ -299,23 +293,19 @@ fn generated_fixture() -> (
         row["state"] = json!("observed");
         row["confinement"] = json!({"cleanup_complete":true,"outcome":"exited","exit_code":0,"signal":null,"resources":{"verified":true},"errors":[]});
     }
-    (campaign, runner, supporting, payload)
+    (campaign, supporting, payload)
 }
 
 #[test]
 #[cfg(feature = "source-analysis")]
 fn generated_receipt_seam_accepts_v3_and_refuses_changed_selected_observation() {
-    let (campaign, mut runner, supporting, mut payload) = generated_fixture();
-    runner.components = Some(json!({"legacy":"a"}));
-    runner.mutation_testing_sha256 = Some("a".into());
+    let (campaign, supporting, mut payload) = generated_fixture();
     let check = |payload: &Map<String, Value>| {
-        crate::mutation_receipt::captured_generated_errors_with_installed(
+        crate::mutation_receipt::captured_generated_errors_with_policy(
             payload,
             &campaign,
-            &runner,
-            |_| Some("e".repeat(64)),
-            |_| false,
             None,
+            crate::mutation_native_runner::RunnerPolicy::ResultsVersion,
             Ok(Some(&supporting)),
         )
     };
@@ -337,7 +327,7 @@ fn generated_receipt_seam_accepts_v3_and_refuses_changed_selected_observation() 
 #[test]
 #[cfg(feature = "source-analysis")]
 fn generated_receipt_seam_requires_confined_fest_snapshot_and_native_runner() {
-    let (mut campaign, runner, supporting, mut payload) = generated_fixture();
+    let (mut campaign, supporting, mut payload) = generated_fixture();
     campaign.language = "python".into();
     campaign.mutation_engine = "fest".into();
     campaign.execution_profile = Some("fest-confined-v1".into());
@@ -360,13 +350,11 @@ fn generated_receipt_seam_requires_confined_fest_snapshot_and_native_runner() {
     let check =
         |payload: &Map<String, Value>,
          identity: Option<&crate::mutation_cargo_supporting_binding::SupportingInputs>| {
-            crate::mutation_receipt::captured_generated_errors_with_installed(
+            crate::mutation_receipt::captured_generated_errors_with_policy(
                 payload,
                 &campaign,
-                &runner,
-                |_| Some("e".repeat(64)),
-                |_| false,
                 None,
+                crate::mutation_native_runner::RunnerPolicy::ResultsVersion,
                 Ok(identity),
             )
         };

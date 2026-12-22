@@ -388,21 +388,28 @@ fn test_mandatory_evidence_rejects_runner_provenance_drift() {
             Some(json!("0".repeat(64))),
             "runner hash mismatch",
         ),
-        (
-            "runner_components_sha256",
-            None,
-            "runner component hash map mismatch",
-        ),
+        ("runner_components_sha256", None, "no runner component map"),
         (
             "runner_components_sha256",
             Some(json!({})),
-            "runner component hash map mismatch",
+            "no runner component map",
         ),
         (
             "runner_components_sha256",
             Some(json!([])),
-            "runner component hash map mismatch",
+            "no runner component map",
         ),
+        (
+            "runner_results_version",
+            Some(json!(0)),
+            "re-run this campaign",
+        ),
+        (
+            "source_sha256",
+            Some(json!({"toy_module.py":"0".repeat(64)})),
+            "source",
+        ),
+        ("mutants", Some(json!([])), "mutant"),
     ] {
         let case = Case::new();
         Python::attach(|py| {
@@ -431,6 +438,33 @@ fn test_mandatory_evidence_rejects_runner_provenance_drift() {
                 .extract()
                 .unwrap();
             assert!(detail.contains(expected), "{detail}");
+        });
+    }
+}
+
+#[test]
+fn test_editing_a_runner_file_leaves_receipts_valid() {
+    // The receipt was written when the runner files had other bytes: a comment
+    // edit since then moves every one of these hashes and no results version.
+    for (versioned, advisory) in [(true, false), (false, true)] {
+        let case = Case::new();
+        Python::attach(|py| {
+            let result = evidence_with_pass(py, &case, None, "test_one.py", |receipt| {
+                let before = "7".repeat(64);
+                patch_receipt_field(receipt, "runner_sha256", Some(json!(before)));
+                patch_receipt_field(
+                    receipt,
+                    "runner_components_sha256",
+                    Some(json!({"conductor/mutation_testing.py":before})),
+                );
+                if !versioned {
+                    patch_receipt_field(receipt, "runner_results_version", None);
+                }
+            });
+            let status = result.get_item("status").unwrap();
+            assert_eq!(status.extract::<String>().unwrap(), "PASS");
+            let row = result.get_item("evidence").unwrap().get_item(0).unwrap();
+            assert_eq!(row.contains("runner_advisory").unwrap(), advisory);
         });
     }
 }

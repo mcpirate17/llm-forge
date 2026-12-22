@@ -28,7 +28,6 @@ pub struct Request<'a> {
     pub repo: &'a Path,
     pub package_root: &'a Path,
     pub output: &'a Path,
-    pub lineage: Option<&'a Path>,
     pub external_invariant_probe: Option<&'a Path>,
     pub exclude_roots: &'a [PathBuf],
 }
@@ -52,7 +51,7 @@ impl<'a> Captured<'a> {
             root: DirectoryBinding::open(package_root, Some(exclusion))?,
             package_root,
             exclusion,
-            held: Vec::with_capacity(COMPONENTS.len() + BINDINGS.len() + 2),
+            held: Vec::with_capacity(COMPONENTS.len() + BINDINGS.len() + 1),
             bytes: 0,
         })
     }
@@ -155,8 +154,8 @@ fn exclusions(request: &Request<'_>, source: &Source) -> Result<Vec<PathBuf>> {
     Ok(roots)
 }
 
-/// Hash the exact 11 components and five bindings named by the capture schema.
-/// Optional lineage and probe files must also live below `package_root`.
+/// Hash the exact components and five bindings named by the capture schema.
+/// An optional probe file must also live below `package_root`.
 /// Publish complete bytes atomically and fail if the output already exists.
 pub fn generate(request: Request<'_>) -> Result<Generated> {
     let source = Source::open(request.repo)?;
@@ -180,10 +179,6 @@ pub fn generate(request: Request<'_>) -> Result<Generated> {
         package_root: request.package_root.to_path_buf(),
         components: captured.inventory(&COMPONENTS)?,
         bindings: captured.inventory(&BINDINGS)?,
-        lineage: request
-            .lineage
-            .map(|path| captured.pin(path, MAX_SOURCE_BYTES, false))
-            .transpose()?,
         external_invariant_probe: request
             .external_invariant_probe
             .map(|path| captured.pin(path, MAX_PROBE_BYTES, true))

@@ -124,7 +124,6 @@ impl Fixture {
             package_root: package,
             components,
             bindings,
-            lineage: None,
             external_invariant_probe: None,
         })
         .unwrap();
