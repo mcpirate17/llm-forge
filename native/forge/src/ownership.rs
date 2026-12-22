@@ -290,6 +290,20 @@ pub fn paths_overlap(first: &str, second: &str) -> bool {
         || second.starts_with(&format!("{first}/"))
 }
 
+/// Creation only: a claim on a whole top-level folder of this project is too broad.
+/// The read path never asks, because a folder can appear after a claim was stored and
+/// one unreadable claim blocks every agent.
+pub(crate) fn refuse_whole_folder(checkout: &Path, path: &str) -> Result<(), OwnershipError> {
+    let folder = std::fs::symlink_metadata(checkout.join(path)).is_ok_and(|meta| meta.is_dir());
+    if !path.contains('/') && folder {
+        return err(format!(
+            "claim path must be narrow and repository-relative: {path:?} is a whole \
+             top-level folder; name the files or subfolders to change"
+        ));
+    }
+    Ok(())
+}
+
 /// Normalize POSIX separators before matching or verifying the claim identity.
 pub(crate) fn normalize_claim_path(raw: &str) -> Result<String, OwnershipError> {
     let value = raw.trim().trim_end_matches('/');
@@ -298,20 +312,11 @@ pub(crate) fn normalize_claim_path(raw: &str) -> Result<String, OwnershipError> 
         .filter(|part| !part.is_empty() && *part != ".")
         .collect();
     let normalized = components.join("/");
-    let broad = [
-        ".",
-        ".github",
-        "aria_core",
-        "aria_designer",
-        "component_fab",
-        "conductor",
-        "research",
-    ];
     if value.is_empty()
         || value.starts_with('/')
         || components.contains(&"..")
         || normalized.is_empty()
-        || broad.contains(&normalized.as_str())
+        || normalized == ".github"
         || value
             .chars()
             .any(|ch| ch.is_whitespace() || "*?[,;:".contains(ch))
@@ -606,6 +611,17 @@ mod tests {
     }
 
     #[test]
+    fn stored_whole_folder_claims_stay_readable() {
+        let repo = ScratchRepo::new("stored-folder");
+        std::fs::create_dir(repo.0.join("app")).unwrap();
+        let now = instant::now();
+        let created = instant::isoformat_utc(now - 60.0);
+        let expires = instant::isoformat_utc(now + 3600.0);
+        repo.write_claims(&[claim_json("llm-b0", &["app"], &created, &expires)]);
+        assert_eq!(load_claims(&repo.0).unwrap().0[0].paths, ["app"]);
+    }
+
+    #[test]
     fn correctly_hashed_unsafe_stored_paths_fail_closed() {
         let repo = ScratchRepo::new("unsafe-path");
         let now = instant::now();
@@ -617,9 +633,8 @@ mod tests {
             "/tmp/file",
             "../src/file",
             "src/../file",
-            "conductor",
-            "./conductor",
-            "research/./",
+            ".github",
+            "./.github/",
             "src/*",
             "src/a?",
             "src/[ab]",

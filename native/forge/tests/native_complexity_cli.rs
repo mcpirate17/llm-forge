@@ -1,7 +1,7 @@
 #![cfg(target_os = "linux")]
 //! Installed native CLI contracts; no Python, model service, or ambient child environment.
 //! Legacy observation mapping:
-//! 1 default conductor scan: default_paths_scan_all_four_host_trees_and_default_rank_is_d.
+//! 1 default scan: default_paths_are_the_tracked_folders_and_default_rank_is_d.
 //! 2 worsened, 3 held, 4 improved, 5 new: ratchet_holds_worsens_improves_below_threshold_and_discovers_new_blocks.
 //! 6 duplicate minimum: duplicate_baseline_keys_bind_to_lowest_score.
 //! 7 below rank: blocks_below_minimum_are_not_ratcheted.
@@ -33,11 +33,14 @@ impl Case {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
-        fs::create_dir_all(root.join(".git")).unwrap();
+        git2::Repository::init(&root).unwrap();
         fs::create_dir(root.join("conductor")).unwrap();
         fs::set_permissions(&root, fs::Permissions::from_mode(0o700)).unwrap();
         fs::set_permissions(root.join("conductor"), fs::Permissions::from_mode(0o700)).unwrap();
-        Self(root)
+        let case = Self(root);
+        // An empty tracked module makes `conductor` part of the default scan.
+        case.track("conductor/__init__.py", "");
+        case
     }
 
     fn write(&self, path: &str, contents: impl AsRef<[u8]>) -> PathBuf {
@@ -47,6 +50,14 @@ impl Case {
         fs::set_permissions(path.parent().unwrap(), fs::Permissions::from_mode(0o700)).unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
         path
+    }
+
+    fn track(&self, path: &str, contents: impl AsRef<[u8]>) {
+        self.write(path, contents);
+        let repository = git2::Repository::open(&self.0).unwrap();
+        let mut index = repository.index().unwrap();
+        index.add_path(Path::new(path)).unwrap();
+        index.write().unwrap();
     }
 
     fn command(&self) -> Command {
@@ -138,7 +149,7 @@ fn rows(bytes: &[u8]) -> Vec<Value> {
 #[test]
 fn tool_version_works_without_python_or_a_repository() {
     let case = Case::new();
-    fs::remove_dir(case.0.join(".git")).unwrap();
+    fs::remove_dir_all(case.0.join(".git")).unwrap();
     assert_eq!(
         case.cli(&["--tool-version"], 0).trim(),
         "radon-6.0.1-cpython-3.12"
@@ -146,19 +157,41 @@ fn tool_version_works_without_python_or_a_repository() {
 }
 
 #[test]
-fn default_paths_scan_all_four_host_trees_and_default_rank_is_d() {
+fn default_paths_are_the_tracked_folders_and_default_rank_is_d() {
     let case = Case::new();
-    for directory in ["conductor", "research", "aria_core", "aria_designer"] {
-        case.write(&format!("{directory}/example.py"), function("widget", 20));
+    for path in ["app/example.py", "web/api/example.py", "setup.py"] {
+        case.track(path, function("widget", 20));
     }
-    case.write("elsewhere/ignored.py", function("ignored", 40));
+    case.track("tests/example.py", function("excluded", 40));
+    case.write("scratch/ignored.py", function("ignored", 40));
     let output = case.cli(&["report"], 0);
-    assert!(output.contains("Total blocks: 4"), "{output}");
-    assert!(output.contains("Rank counts: A=0, B=0, C=0, D=4, E=0, F=0"));
-    assert!(output.contains("D-F blocks: 4"));
-    for directory in ["conductor", "research", "aria_core", "aria_designer"] {
-        assert!(output.contains(&format!("21 D {directory}/example.py:1 F widget")));
+    assert!(output.contains("Total blocks: 3"), "{output}");
+    assert!(output.contains("Rank counts: A=0, B=0, C=0, D=3, E=0, F=0"));
+    assert!(output.contains("D-F blocks: 3"));
+    for path in ["app/example.py", "web/api/example.py", "setup.py"] {
+        assert!(output.contains(&format!("21 D {path}:1 F widget")));
     }
+    case.write(
+        "forge.toml",
+        "schema_version=1\n[conductor]\ncomplexity_paths=['scratch']\n",
+    );
+    let output = case.cli(&["report"], 0);
+    assert!(output.contains("Total blocks: 1"), "{output}");
+    assert!(output.contains("scratch/ignored.py"), "{output}");
+}
+
+#[test]
+fn a_host_git_cannot_read_must_name_its_paths() {
+    let case = Case::new();
+    fs::remove_dir_all(case.0.join(".git")).unwrap();
+    fs::create_dir(case.0.join(".git")).unwrap();
+    case.write("app/example.py", function("widget", 20));
+    assert!(case
+        .cli(&["report"], 1)
+        .contains("pass --path or set complexity_paths in forge.toml"));
+    assert!(case
+        .cli(&["report", "--path", "app"], 0)
+        .contains("Total blocks: 1"));
 }
 
 #[test]
@@ -242,7 +275,7 @@ fn default_excludes_are_replaced_by_supplied_patterns() {
         "research/tmp/a.py",
         "conductor/__pycache__/a.py",
     ] {
-        case.write(path, function("widget", 20));
+        case.track(path, function("widget", 20));
     }
     assert!(case.cli(&["report"], 0).contains("Total blocks: 1"));
     let output = case.cli(

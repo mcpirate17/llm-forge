@@ -33,17 +33,6 @@ MAX_DEFAULT_MINUTES = 60.0
 IDLE_LAPSE_MINUTES = 45.0
 OVERRUN_IDLE_MINUTES = 10.0
 _TOUCH_DEBOUNCE_SECONDS = 60.0
-_BROAD_ROOTS = frozenset(
-    {
-        ".",
-        ".github",
-        "aria_core",
-        "aria_designer",
-        "component_fab",
-        "conductor",
-        "research",
-    }
-)
 
 
 class OwnershipError(RuntimeError):
@@ -221,7 +210,7 @@ def normalize_claim_path(raw: str) -> str:
     if (
         not value
         or path.is_absolute()
-        or value in _BROAD_ROOTS
+        or path.as_posix() in {".", ".github"}
         or any(part in {"", ".", ".."} for part in path.parts)
         or any(character in value for character in "*?[")
         or any(character in value for character in _PATH_SEPARATORS)
@@ -231,6 +220,23 @@ def normalize_claim_path(raw: str) -> str:
             f"claim path must be narrow and repository-relative: {raw!r}"
         )
     return path.as_posix()
+
+
+def _refuse_whole_folder(repo: Path, path: str) -> None:
+    """Creation only: a claim on a whole top-level folder of this project is too broad.
+
+    The read path never asks, because a folder can appear after a claim was stored and
+    one unreadable claim blocks every agent.
+    """
+    checkout = next(
+        (folder for folder in (repo, *repo.parents) if (folder / ".git").exists()), repo
+    )
+    folder = checkout / path
+    if "/" not in path and folder.is_dir() and not folder.is_symlink():
+        raise OwnershipError(
+            f"claim path must be narrow and repository-relative: {path!r} is a whole "
+            "top-level folder; name the files or subfolders to change"
+        )
 
 
 def paths_overlap(first: str, second: str) -> bool:
@@ -380,6 +386,8 @@ def create_claim(
         raise OwnershipError(
             "owner, justification, and at least one exact path are required"
         )
+    for path in normalized:
+        _refuse_whole_folder(repo.resolve(), path)
     cap = MAX_ACTIVE_CLAIM_HOURS * 60.0
     if max_minutes <= 0 or max_minutes > cap:
         raise OwnershipError(f"claim max time must be > 0 and <= {cap:g} minutes")

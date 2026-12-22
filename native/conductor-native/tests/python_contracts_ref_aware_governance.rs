@@ -218,22 +218,18 @@ fn duplicate_body_reads_staged_index() {
     let _cwd = case.chdir(".");
     write(
         case.root(),
-        "research/original.py",
+        "app/original.py",
         &copyable_function("original"),
     );
     commit_all(case.root(), "base");
-    write(
-        case.root(),
-        "research/copied.py",
-        &copyable_function("copied"),
-    );
-    git(case.root(), &["add", "research/copied.py"]);
-    write(case.root(), "research/copied.py", "value = 1\n");
+    write(case.root(), "app/copied.py", &copyable_function("copied"));
+    git(case.root(), &["add", "app/copied.py"]);
+    write(case.root(), "app/copied.py", "value = 1\n");
     Python::attach(|py| {
         let _roots = root_patches(py, case.root());
         assert_eq!(
             duplicate_pairs(py, None),
-            vec![("research/copied.py".into(), "research/original.py".into())]
+            vec![("app/copied.py".into(), "app/original.py".into())]
         );
     });
 }
@@ -245,15 +241,11 @@ fn duplicate_body_reads_from_ref_with_clean_index() {
     let _cwd = case.chdir(".");
     write(
         case.root(),
-        "research/original.py",
+        "app/original.py",
         &copyable_function("original"),
     );
     let base = commit_all(case.root(), "base");
-    write(
-        case.root(),
-        "research/copied.py",
-        &copyable_function("copied"),
-    );
+    write(case.root(), "app/copied.py", &copyable_function("copied"));
     commit_all(case.root(), "copy body");
     assert!(git(case.root(), &["diff", "--cached", "--name-only"])
         .trim()
@@ -262,8 +254,35 @@ fn duplicate_body_reads_from_ref_with_clean_index() {
         let _roots = root_patches(py, case.root());
         assert_eq!(
             duplicate_pairs(py, Some(&base)),
-            vec![("research/copied.py".into(), "research/original.py".into())]
+            vec![("app/copied.py".into(), "app/original.py".into())]
         );
+    });
+}
+
+#[test]
+fn duplicate_body_scan_follows_configured_paths() {
+    let case = isolated_case();
+    governance_repo(&case);
+    let _cwd = case.chdir(".");
+    write(
+        case.root(),
+        "app/original.py",
+        &copyable_function("original"),
+    );
+    commit_all(case.root(), "base");
+    write(case.root(), "web/copied.py", &copyable_function("copied"));
+    git(case.root(), &["add", "web/copied.py"]);
+    Python::attach(|py| {
+        let _roots = root_patches(py, case.root());
+        assert_eq!(duplicate_pairs(py, None).len(), 1);
+        for (paths, expected) in [("'app'", 0), ("'web'", 0), ("'app', 'web'", 1)] {
+            write(
+                case.root(),
+                "forge.toml",
+                &format!("schema_version=1\n[conductor]\nduplicate_body_paths=[{paths}]\n"),
+            );
+            assert_eq!(duplicate_pairs(py, None).len(), expected, "{paths}");
+        }
     });
 }
 
@@ -272,13 +291,13 @@ fn duplicate_body_from_ref_allows_move() {
     let case = isolated_case();
     governance_repo(&case);
     let _cwd = case.chdir(".");
-    let source = "research/original.py";
+    let source = "app/original.py";
     write(case.root(), source, &copyable_function("original"));
     let base = commit_all(case.root(), "base");
     fs::remove_file(case.root().join(source)).unwrap();
     write(
         case.root(),
-        "research/package/moved.py",
+        "app/package/moved.py",
         &copyable_function("moved"),
     );
     commit_all(case.root(), "move body");

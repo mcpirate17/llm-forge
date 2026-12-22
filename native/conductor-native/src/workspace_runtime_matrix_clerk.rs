@@ -1,13 +1,9 @@
 use serde_json::{json, Value};
 
 const CLERK_MODEL: &str = "qwen3.5:9b";
-const NOVEL_PREFIXES: [&str; 4] = [
-    "component_fab/",
-    "research/scientist/",
-    "research/synthesis/",
-    "research/tools/",
-];
-const NOVEL_SIGNALS: [&str; 6] = ["avo", "cuda", "gpu", "optimizer", "throughput", "training"];
+/// A whole word only: as a fragment it would also match "avoid".
+const NOVEL_WORD: &str = "avo";
+const NOVEL_SIGNALS: [&str; 5] = ["cuda", "gpu", "optimizer", "throughput", "training"];
 const NON_RESEARCH_PROCESSES: [&str; 3] = ["gnome-remote-desktop", "gnome-shell", "xorg"];
 const PROHIBITED: [&str; 2] = ["qwen3.8", "27b"];
 
@@ -66,7 +62,31 @@ pub(super) fn parse_gpu_processes(input: &Value) -> Result<Value, String> {
     Ok(json!(processes))
 }
 
-fn reserves_novel_gpu(claim: &Value) -> bool {
+/// Lower-cased `reserved_paths`; absent or null means a claim on any path counts.
+fn reserved_paths(input: &Value) -> Result<Option<Vec<String>>, String> {
+    let malformed = || "matrix reserved_paths must be an array of text".to_owned();
+    match input.get("reserved_paths") {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => value
+            .as_array()
+            .ok_or_else(malformed)?
+            .iter()
+            .map(|path| path.as_str().map(str::to_lowercase).ok_or_else(malformed))
+            .collect::<Result<_, _>>()
+            .map(Some),
+    }
+}
+
+fn overlaps(first: &str, second: &str) -> bool {
+    let covers = |outer: &str, inner: &str| {
+        inner
+            .strip_prefix(outer)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    };
+    covers(first, second) || covers(second, first)
+}
+
+fn reserves_novel_gpu(claim: &Value, reserved: Option<&[String]>) -> bool {
     let paths: Vec<String> = claim
         .get("paths")
         .and_then(Value::as_array)
@@ -75,10 +95,11 @@ fn reserves_novel_gpu(claim: &Value) -> bool {
         .filter_map(Value::as_str)
         .map(str::to_lowercase)
         .collect();
-    if !paths
-        .iter()
-        .any(|path| NOVEL_PREFIXES.iter().any(|prefix| path.starts_with(prefix)))
-    {
+    if reserved.is_some_and(|reserved| {
+        !paths
+            .iter()
+            .any(|path| reserved.iter().any(|folder| overlaps(path, folder)))
+    }) {
         return false;
     }
     let mut searchable = format!(
@@ -97,6 +118,9 @@ fn reserves_novel_gpu(claim: &Value) -> bool {
     NOVEL_SIGNALS
         .iter()
         .any(|signal| searchable.contains(signal))
+        || searchable
+            .split(|character: char| !character.is_alphanumeric())
+            .any(|word| word == NOVEL_WORD)
 }
 
 pub(super) fn gpu_preflight(input: &Value) -> Result<Value, String> {
@@ -109,9 +133,10 @@ pub(super) fn gpu_preflight(input: &Value) -> Result<Value, String> {
         .and_then(Value::as_array)
         .ok_or("GPU processes missing")?;
     let loaded_models = rows(text(input, "ollama_ps")?)?;
+    let reserved = reserved_paths(input)?;
     let mut blocking_claim_ids: Vec<_> = claims
         .iter()
-        .filter(|claim| reserves_novel_gpu(claim))
+        .filter(|claim| reserves_novel_gpu(claim, reserved.as_deref()))
         .filter_map(|claim| claim.get("claim_id").and_then(Value::as_str))
         .collect();
     blocking_claim_ids.sort_unstable();

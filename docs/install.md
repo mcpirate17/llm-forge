@@ -72,7 +72,7 @@ Path keys (valid for `forge project path`) with defaults. Each can be overridden
 | `native_root` | `tooling/native` |
 | `radon_complexity_baseline` | `conductor/radon_complexity_baseline.json` |
 
-Other keys: `integration_branch` (default `main`, override `CONDUCTOR_INTEGRATION_BRANCH`), and `retired_integration_branches` and `worktree_patterns` (arrays of nonempty strings). The path defaults assume a `conductor/`, `research/` and `tooling/` layout; set the ones your host uses. Paths must be nonempty, repository-relative and free of `..`.
+Other keys: `integration_branch` (default `main`, override `CONDUCTOR_INTEGRATION_BRANCH`), and `retired_integration_branches` and `worktree_patterns` (arrays of nonempty strings). Three path lists narrow checks that otherwise cover the whole project: `complexity_paths` (`forge complexity`, default every top-level entry with tracked Python), `duplicate_body_paths` (`conductor.check_duplicate_function_bodies`, default every tracked file) and `gpu_reserved_paths` (claims that can hold the GPU, default any claim whose text mentions GPU work; `[]` means none). The defaults in the table assume a `conductor/`, `research/` and `tooling/` layout; set the ones your host uses. Paths must be nonempty, repository-relative and free of `..`.
 
 Rules to know:
 
@@ -160,9 +160,9 @@ forge doctor --host /path/to/host          # one line per check
 forge doctor --host /path/to/host --json   # {"checks":[{"name","status","detail"}],"ok":bool}
 ```
 
-`doctor` checks the Claude install only: forge entries in `.claude/settings.json`; each referenced `binary` exists, is executable and matches the version; the `ledger` root (`LEDGER_ROOT` or its default) is writable, using a probe file it creates and deletes; the embedded routing `policy` loads; and a live bounded hook roundtrip with the ledger disabled. Status per check is `PASS`, `FAIL` or `SKIP`. Exit code is 0 when no check fails and 1 otherwise. For other providers use `forge providers --provider NAME check` with the install options. `forge mcp check` covers the MCP entry.
+`doctor` checks the Claude install only: forge entries in `.claude/settings.json`; each referenced `binary` exists, is executable and matches the version; the `ledger` root (`LEDGER_ROOT` or its default) is writable, using a probe file it creates and deletes; the `telemetry` log, its lock and its rotated copies are ones the hooks will write to (read only, nothing is recorded); the embedded routing `policy` loads; and a live bounded hook roundtrip with the ledger disabled. Status per check is `PASS`, `FAIL` or `SKIP`. Exit code is 0 when no check fails and 1 otherwise. For other providers use `forge providers --provider NAME check` with the install options. `forge mcp check` covers the MCP entry.
 
-Failures: `no forge hook entries` means hooks were never installed; a binary that `does not exist` or is `not executable` moved since install, so reinstall hooks; a `ledger` failure means the root is not writable, so set `LEDGER_ROOT`.
+Failures: `no forge hook entries` means hooks were never installed; a binary that `does not exist` or is `not executable` moved since install, so reinstall hooks; a `ledger` failure means the root is not writable, so set `LEDGER_ROOT`; a `telemetry` failure names the file the hooks refuse and the command that fixes it.
 
 ## Relocate a virtualenv's launchers
 

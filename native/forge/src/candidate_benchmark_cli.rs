@@ -271,7 +271,7 @@ fn publish(path: &Path, value: &Value) -> Result<()> {
 }
 fn create_claim(root: &Path, manifest: &fixture::Manifest, owner: &str) -> Result<Claim> {
     let mut paths = vec![
-        "benchmark_fixture".to_owned(),
+        "benchmark_fixture/files".to_owned(),
         "native/benchmark_probe".to_owned(),
         conductor_native::candidate_benchmark::python_path(&manifest.package_root)
             .map_err(anyhow::Error::msg)?,

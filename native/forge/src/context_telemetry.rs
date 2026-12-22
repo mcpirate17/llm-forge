@@ -621,6 +621,12 @@ pub fn record_encoded_result(path: &Path, encoded: &[u8]) -> io::Result<()> {
     store::record(path, encoded, MAX_LOG_BYTES, MAX_ROTATED_LOGS)
 }
 
+/// Whether the hooks could write to this log now, without writing to it.
+/// `Ok(false)` means there is no log yet.
+pub fn inspect(path: &Path) -> io::Result<bool> {
+    store::inspect(path)
+}
+
 /// Hook writes remain best-effort and report failure on stderr.
 pub fn record_encoded(path: &Path, encoded: &[u8]) {
     if let Err(error) = record_encoded_result(path, encoded) {

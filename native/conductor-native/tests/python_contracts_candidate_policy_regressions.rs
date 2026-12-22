@@ -127,7 +127,8 @@ fn ownership_rejects_broad_paths_overlong_claims_and_tampered_store() {
         let error_class = ownership.getattr("OwnershipError").unwrap();
         let normalize = ownership.getattr("normalize_claim_path").unwrap();
         for invalid in [
-            "research",
+            ".github",
+            "./.github",
             "../escape",
             "/absolute",
             "conductor/**",
@@ -156,6 +157,21 @@ fn ownership_rejects_broad_paths_overlong_claims_and_tampered_store() {
             "max time must be",
         );
         kwargs.set_item("max_minutes", 60).unwrap();
+        std::fs::create_dir_all(repo.join("app/api")).unwrap();
+        for whole in ["app", "./app/"] {
+            kwargs.set_item("paths", [whole]).unwrap();
+            for start in [repo.clone(), repo.join("app")] {
+                support::assert_error(
+                    py,
+                    create.call((path(py, &start),), Some(&kwargs)).unwrap_err(),
+                    &error_class,
+                    "narrow and repository-relative",
+                );
+            }
+        }
+        kwargs
+            .set_item("paths", ["app/api", "a.txt", "conductor/probe.py"])
+            .unwrap();
         let claim = create.call((path(py, &repo),), Some(&kwargs)).unwrap();
         assert!(!attr_text(&claim, "claim_id").is_empty());
         let store = ownership

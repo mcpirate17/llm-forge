@@ -154,12 +154,16 @@ fn prepares_seven_real_git_scenarios_without_interpreter_and_preserves_source() 
         .unwrap();
     for n in 0..500 {
         assert!(large
-            .get_path(Path::new(&format!("benchmark_fixture/obsolete_{n:04}.txt")))
+            .get_path(Path::new(&format!(
+                "benchmark_fixture/files/obsolete_{n:04}.txt"
+            )))
             .is_err());
     }
     for n in 250..500 {
         assert!(large
-            .get_path(Path::new(&format!("benchmark_fixture/renamed_{n:04}.txt")))
+            .get_path(Path::new(&format!(
+                "benchmark_fixture/files/renamed_{n:04}.txt"
+            )))
             .is_ok());
     }
     let native = repo
@@ -589,10 +593,16 @@ fn refuses_collision(path: &str, original: &str, scenario: &str) {
 #[test]
 fn every_generated_path_family_refuses_leaf_directory_and_ancestor_collisions() {
     for (path, scenario) in [
-        ("benchmark_fixture/obsolete_0000.txt", "docs-only"),
-        ("benchmark_fixture/obsolete_0499.txt", "docs-only"),
-        ("benchmark_fixture/renamed_0250.txt", "large-delete-rename"),
-        ("benchmark_fixture/renamed_0499.txt", "large-delete-rename"),
+        ("benchmark_fixture/files/obsolete_0000.txt", "docs-only"),
+        ("benchmark_fixture/files/obsolete_0499.txt", "docs-only"),
+        (
+            "benchmark_fixture/files/renamed_0250.txt",
+            "large-delete-rename",
+        ),
+        (
+            "benchmark_fixture/files/renamed_0499.txt",
+            "large-delete-rename",
+        ),
         (
             "research/notes/candidate_review_benchmark_probe.md",
             "docs-only",
@@ -619,7 +629,7 @@ fn unselected_probe_paths_remain_captured_source_and_are_not_replaced() {
     let paths = [
         "research/notes/candidate_review_benchmark_probe.md",
         "conductor/candidate_review/test_benchmark_probe.c",
-        "benchmark_fixture/renamed_0250.txt",
+        "benchmark_fixture/files/renamed_0250.txt",
     ];
     for path in paths {
         case.fixture.stage(path, "retained unselected source\n");

@@ -129,6 +129,40 @@ fn gpu_preflight_blocks_research_claims_and_active_compute() {
 }
 
 #[test]
+fn gpu_reservations_cover_every_path_unless_the_project_names_some() {
+    let blocking = |path: &str, justification: &str, reserved: Value| {
+        call(
+            "gpu_preflight",
+            json!({"claims":[{"claim_id":"claim-a","owner":"lane","justification":justification,"paths":[path]}],
+                "processes":[],"ollama_ps":"NAME ID SIZE PROCESSOR","reserved_paths":reserved}),
+        )["blocking_claim_ids"]
+            == json!(["claim-a"])
+    };
+    assert!(blocking("app/fit.py", "training run", Value::Null));
+    assert!(!blocking("app/fit.py", "avoid a crash", Value::Null));
+    assert!(blocking("app/fit.py", "AVO sweep", Value::Null));
+    for (path, expected) in [
+        ("models/fit.py", true),
+        ("models", true),
+        ("Models/fit.py", true),
+        ("models_old/fit.py", false),
+        ("app/fit.py", false),
+    ] {
+        assert_eq!(
+            blocking(path, "training run", json!(["Models"])),
+            expected,
+            "{path}"
+        );
+    }
+    assert!(!blocking("app/fit.py", "training run", json!([])));
+    assert!(dispatch(
+        "gpu_preflight",
+        &json!({"claims":[],"processes":[],"ollama_ps":"NAME","reserved_paths":"models"})
+    )
+    .is_err());
+}
+
+#[test]
 fn clerk_requires_bounded_schema_gpu_residency_and_unload() {
     let response = json!({"model":"qwen3.5:9b","message":{"content":"{\"status\":\"PASS\",\"cells\":5}","thinking":""},
         "done":true,"done_reason":"stop","prompt_eval_count":20,"eval_count":9});

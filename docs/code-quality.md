@@ -76,7 +76,7 @@ Exit 0: report or refresh done, or `check` held. 1: `check` found new or worsene
 
 Baseline lookup order: `--baseline`, nonempty `CONDUCTOR_RADON_BASELINE`, `radon_complexity_baseline` under `[conductor]` in `forge.toml`, `[tool.conductor]` in `pyproject.toml`, then `conductor/radon_complexity_baseline.json` under the host. A present `forge.toml` is not merged with `pyproject.toml`. The host root comes from `--repo` or `CONDUCTOR_HOST_ROOT`.
 
-Pass `--path` (repeatable) for your own source directories; the built-in default scopes are Forge's own legacy directories. Default exclusions are `*/rust/*`, `*/tests/*`, `*/tmp/*`, `*/research/tmp/*`, `*__pycache__*`; any `--exclude` replaces the whole list (fnmatch, `*` crosses `/`). Limits: 1 MiB per source, 32 MiB total, 4096 files. Refresh needs the parent directory, and any existing baseline, owned by you and not group or world writable.
+Without `--path` (repeatable) the scan covers `complexity_paths` from `forge.toml`, else every top-level folder or file where Git tracks Python. Default exclusions are `*/rust/*`, `*/tests/*`, `tests/*`, `*/tmp/*`, `*__pycache__*`; any `--exclude` replaces the whole list (fnmatch, `*` crosses `/`). Limits: 1 MiB per source, 32 MiB total, 4096 files. Refresh needs the parent directory, and any existing baseline, owned by you and not group or world writable.
 
 `conductor.mk` targets `complexity-report`, `complexity-check` and `complexity-refresh-baseline` call it with `COMPLEXITY_ARGS`.
 

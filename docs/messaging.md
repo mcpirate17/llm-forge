@@ -114,7 +114,7 @@ forge claim touch --repo /path/to/host --owner lane-a CLAIM_ID
 forge claim release --repo /path/to/host --owner lane-a CLAIM_ID
 ```
 
-- Paths are repository-relative files or directories (a directory covers everything under it). Traversal, globs, the root, `.github`, `conductor`, `research` and overlap with an active claim are refused. `--owner` defaults to `GOVERNANCE_OWNER`, else the worktree or branch name, and must match it; a vendor name is refused.
+- Paths are repository-relative files or directories (a directory covers everything under it). Traversal, globs, the root, `.github`, any whole top-level folder and overlap with an active claim are refused. `--owner` defaults to `GOVERNANCE_OWNER`, else the worktree or branch name, and must match it; a vendor name is refused.
 - Defaults: `--expected-minutes 45`, `--max-minutes 60`; need `0 < expected <= maximum <= 120`. A claim ends at its maximum, after 45 idle minutes, or after 10 once past its expected time. Allowed hooked writes and `touch` refresh activity (at most once a minute), never the maximum.
 - `list` prints JSON with a digest (activity timestamps excluded); `--compact` is one line per claim; `--path` filters by overlap.
 - Changes take `governance/commit-review.lock` (CLI waits up to 30 s; the write hook 200 ms, then refuses the write). Symlinked, hard-linked, group- or other-writable lock files are refused. Claim and activity files are updated separately, not atomically.

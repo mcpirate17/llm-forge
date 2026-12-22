@@ -6,12 +6,11 @@ use clap::{Args, ValueEnum};
 use conductor_native::{project_paths, radon_complexity};
 use std::path::PathBuf;
 
-const DEFAULT_PATHS: &[&str] = &["conductor", "research", "aria_core", "aria_designer"];
 const DEFAULT_EXCLUDES: &[&str] = &[
     "*/rust/*",
     "*/tests/*",
+    "tests/*",
     "*/tmp/*",
-    "*/research/tmp/*",
     "*__pycache__*",
 ];
 const MAX_ROWS: usize = 65536;
@@ -27,6 +26,7 @@ pub struct ComplexityArgs {
     baseline: Option<PathBuf>,
     #[arg(long, default_value = "D", value_parser = ["A", "B", "C", "D", "E", "F"], global = true)]
     min_rank: String,
+    /// Default: `complexity_paths` in forge.toml, else the folders with tracked Python files.
     #[arg(long = "path", global = true)]
     paths: Vec<String>,
     /// Replaces the default exclusion list when provided (fnmatch semantics).
@@ -50,13 +50,6 @@ fn absolute_repo(raw: &str) -> std::result::Result<PathBuf, String> {
     }
     Ok(path)
 }
-fn choices(values: Vec<String>, defaults: &[&str]) -> Vec<String> {
-    if values.is_empty() {
-        defaults.iter().map(|v| (*v).into()).collect()
-    } else {
-        values
-    }
-}
 pub fn run(args: ComplexityArgs) -> Result<u8> {
     if args.tool_version {
         ensure!(
@@ -77,8 +70,16 @@ pub fn run(args: ComplexityArgs) -> Result<u8> {
     };
     // Every command resolves the path before scanning, but only check reads it.
     let baseline = input::resolve(&baseline)?;
-    let paths = choices(args.paths, DEFAULT_PATHS);
-    let excludes = choices(args.excludes, DEFAULT_EXCLUDES);
+    let paths = if args.paths.is_empty() {
+        project_paths::complexity_paths(&root).map_err(anyhow::Error::msg)?
+    } else {
+        args.paths
+    };
+    let excludes = if args.excludes.is_empty() {
+        DEFAULT_EXCLUDES.iter().map(|v| (*v).into()).collect()
+    } else {
+        args.excludes
+    };
     let scan = match input::scan(&root, &paths, &excludes) {
         Ok(scan) => scan,
         Err(error) => {

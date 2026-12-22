@@ -187,6 +187,9 @@ fn invalid_declared_settings_cannot_be_persisted_even_with_an_environment_overri
         "[tool.conductor]\nnotes_root=12",
         "[tool.conductor]\nintegration_branch=''",
         "[tool.conductor]\nworktree_patterns=[1]",
+        "[tool.conductor]\ncomplexity_paths=[]",
+        "[tool.conductor]\nduplicate_body_paths=['../escape']",
+        "[tool.conductor]\ngpu_reserved_paths='app'",
         "[tool.conductor.session]\npreamble=['x']",
         "[tool.conductor.session]\npreamble=[1]\nstanding_mandates=[]",
     ] {

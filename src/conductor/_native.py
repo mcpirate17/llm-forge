@@ -200,6 +200,12 @@ def project_paths_worktree_patterns_native(root: str) -> list[str]:
     return resolve(root)
 
 
+def project_paths_duplicate_body_paths_native(root: str) -> list[str] | None:
+    from conductor_native import project_paths_duplicate_body_paths_native as resolve
+
+    return resolve(root)
+
+
 def project_paths_enclosing_repo_native(start: str) -> str | None:
     from conductor_native import project_paths_enclosing_repo_native as resolve
 
@@ -403,6 +409,7 @@ __all__ = [
     "normalize_jscpd_report_native",
     "normalize_mutation_path_native",
     "plan_mutation_evidence_native",
+    "project_paths_duplicate_body_paths_native",
     "project_paths_enclosing_repo_native",
     "project_paths_host_root_native",
     "project_paths_integration_branch_native",
