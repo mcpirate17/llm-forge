@@ -54,8 +54,9 @@ After committing a branch, run `make local-check` (full check by default) and
 `make local-verify` before opening or merging its PR. The receipt binds the
 current committed tree and `origin/main`; rerun after either changes. See
 [`docs/local-checks.md`](docs/local-checks.md). There is no hosted CI. The clean-host
-proof is the nightly `forge sweep` (`.forge/sweep.toml`), whose results are in
-`research/reports/sweep/latest.md`.
+proof is `forge sweep` (`.forge/sweep.toml`), which writes
+`research/reports/sweep/latest.md`. Read the date in that file before relying on it: the
+sweep runs only while its timer is installed.
 
 **No worktrees, ever.** Not `git worktree add`, not a leased tree, not a scratch clone
 standing next to the checkout. Work in the checkout you have. The only worktrees this
@@ -94,6 +95,28 @@ Engine child processes run with isolated bytecode caches (`conductor.bytecode_is
 a same-size edit within one mtime second would otherwise execute stale `__pycache__`
 bytes, which is exactly what applying a mutant is. Nothing to configure — see
 docs/mutation.md's "Bytecode isolation" for why and where.
+
+## Documentation and research files
+
+This is a public repository built to make agent work cheaper. A file nobody reads costs
+every later agent that indexes, greps or loads it. `make docs-check` enforces the rules
+below; `make local-check` runs it on every change.
+
+- **A page under `docs/` says how something works now.** No date in its name, and no
+  status, history, handoff, migration or retirement diary. How the work went belongs in
+  the pull request description; what is left to do belongs in an issue.
+- **Every page is listed in `docs/README.md`** with one line saying what it is for. If
+  you cannot write that line, fold the content into a page that is already listed.
+- **A measurement is one row in `docs/performance.md`**, linked to its receipt. Replace
+  the row when you measure again; do not add a dated section.
+- **A tracked file under `research/`, or a data file under `docs/`, stays only while a
+  page or source file links to it.** Delete the file in the change that removes its last
+  link.
+- **Scratch output is not committed.** Send it outside the checkout, or to
+  `research/reports/`, which Git ignores and the check caps at 64 MB on disk.
+- **The budgets at the top of `scripts/check-docs` only go up on purpose.** Delete or
+  replace something first. If the change still needs more room, raise the number in the
+  same pull request and say why in its description.
 
 ## Repository data
 

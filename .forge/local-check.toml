@@ -28,6 +28,13 @@ name = "git-diff-check"
 run = 'git diff --check "$FORGE_CHECK_BASE" HEAD'
 timeout_s = 30
 
+# No `paths`: it runs on every check, so scratch output left under
+# research/reports is caught even when the change touches neither tree.
+[[check]]
+name = "docs-check"
+run = 'make docs-check'
+timeout_s = 60
+
 [[check]]
 name = "installed-runtime"
 paths = ['^Cargo\.(toml|lock)$', '^native/', '^Makefile$', '^\.forge/']

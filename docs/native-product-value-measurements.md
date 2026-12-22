@@ -11,7 +11,11 @@ savings.
 
 The retained result JSON files in
 [`benchmarks/product-value/`](benchmarks/product-value/) are the primary
-machine-readable observations. The portable measurement programs and their
+machine-readable observations. They are
+[`python-native-ef50dcb.json`](benchmarks/product-value/python-native-ef50dcb.json) (Python against native),
+[`native-ef50dcb-0cb1100.json`](benchmarks/product-value/native-ef50dcb-0cb1100.json) (native before and after the optimization),
+[`build-0cb1100.json`](benchmarks/product-value/build-0cb1100.json) (the candidate build record) and
+[`original-invocation.json`](benchmarks/product-value/original-invocation.json) (how the original harness was invoked). The portable measurement programs and their
 current source hashes are in [`../native/product-value/`](../native/product-value/);
 their invocation and build instructions are in that directory's
 [README](../native/product-value/README.md). The portable package is a new,
@@ -27,8 +31,8 @@ results.
 The original harness source inventory is retained in
 [`original-harness-sources.json`](benchmarks/product-value/original-harness-sources.json).
 The portable runner's present sources have different hashes and live under
-`native/product-value/`. Archived `profile-ef50dcb.json` and
-`profile-0cb1100.json` are summaries that refer to external trace/build context;
+`native/product-value/`. Archived [`profile-ef50dcb.json`](benchmarks/product-value/profile-ef50dcb.json) and
+[`profile-0cb1100.json`](benchmarks/product-value/profile-0cb1100.json) are summaries that refer to external trace/build context;
 they are not self-contained raw traces or a fresh executable build. Treat them
 as diagnostic records only.
 
