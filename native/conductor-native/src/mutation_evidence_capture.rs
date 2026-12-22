@@ -1,6 +1,7 @@
 //! Pure full receipt selection over held caller facts; anchor proof is native Rust I/O injection.
 use super::*;
 use crate::mutation_cargo_supporting_binding::uses_snapshot_inputs;
+use crate::mutation_native_runner::RunnerPolicy;
 use crate::mutation_receipt::{self as rules, Rejection};
 use sha2::{Digest, Sha256};
 #[derive(Clone)]
@@ -25,9 +26,17 @@ pub struct CapturedVerification {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Runtime {
-    runner: RunnerState,
+    /// Null accepts any runner whose results version is accepted.
+    runner: Option<PinnedRunner>,
+    #[serde(default)]
     binding_sha256: BTreeMap<String, String>,
-    lineage: Option<Value>,
+}
+impl Runtime {
+    fn pinned(&self) -> Option<(&PinnedRunner, &BTreeMap<String, String>)> {
+        self.runner
+            .as_ref()
+            .map(|runner| (runner, &self.binding_sha256))
+    }
 }
 /// Independently captured workspace identities and configured receipt namespace.
 pub struct WorkspaceBindings<'a> {
@@ -38,10 +47,9 @@ pub struct WorkspaceBindings<'a> {
     pub receipt_root: Option<&'a str>,
 }
 struct NativeBindings<'a> {
-    fingerprint: Option<&'a str>,
     supporting:
         Result<Option<&'a crate::mutation_cargo_supporting_binding::SupportingInputs>, &'a str>,
-    installed: Option<&'a crate::mutation_native_runner::InstalledIdentity>,
+    policy: RunnerPolicy<'a>,
     workspace: Option<&'a WorkspaceBindings<'a>>,
 }
 #[derive(Deserialize)]
@@ -62,7 +70,7 @@ pub fn verify_captured(
     raw: &[CapturedReceipt],
     anchor: impl FnMut(&str, &[u8], &Value) -> Result<(), String>,
 ) -> Result<CapturedVerification, String> {
-    verify_captured_native(request, raw, anchor, None, None)
+    verify_captured_native(request, raw, anchor, RunnerPolicy::ResultsVersion)
 }
 
 /// Native inputs are trusted coordinator facts held outside the request document.
@@ -70,36 +78,19 @@ pub fn verify_captured_native(
     request: &Value,
     raw: &[CapturedReceipt],
     anchor: impl FnMut(&str, &[u8], &Value) -> Result<(), String>,
-    native_fingerprint: Option<&str>,
-    installed: Option<&crate::mutation_native_runner::InstalledIdentity>,
+    policy: RunnerPolicy<'_>,
 ) -> Result<CapturedVerification, String> {
-    verify_captured_native_with_supporting(
-        request,
-        raw,
-        anchor,
-        native_fingerprint,
-        installed,
-        Ok(None),
-    )
+    verify_captured_native_with_supporting(request, raw, anchor, policy, Ok(None))
 }
 
 pub fn verify_captured_native_with_supporting(
     request: &Value,
     raw: &[CapturedReceipt],
     anchor: impl FnMut(&str, &[u8], &Value) -> Result<(), String>,
-    native_fingerprint: Option<&str>,
-    installed: Option<&crate::mutation_native_runner::InstalledIdentity>,
+    policy: RunnerPolicy<'_>,
     supporting: Result<Option<&crate::mutation_cargo_supporting_binding::SupportingInputs>, &str>,
 ) -> Result<CapturedVerification, String> {
-    verify_captured_native_with_supporting_profiles(
-        request,
-        raw,
-        anchor,
-        native_fingerprint,
-        installed,
-        supporting,
-        None,
-    )
+    verify_captured_native_with_supporting_profiles(request, raw, anchor, policy, supporting, None)
 }
 
 /// Workspace identities come from independently captured inputs, keyed by verified campaign ID.
@@ -107,8 +98,7 @@ pub fn verify_captured_native_with_supporting_profiles(
     request: &Value,
     raw: &[CapturedReceipt],
     mut anchor: impl FnMut(&str, &[u8], &Value) -> Result<(), String>,
-    native_fingerprint: Option<&str>,
-    installed: Option<&crate::mutation_native_runner::InstalledIdentity>,
+    policy: RunnerPolicy<'_>,
     supporting: Result<Option<&crate::mutation_cargo_supporting_binding::SupportingInputs>, &str>,
     workspace: Option<&WorkspaceBindings<'_>>,
 ) -> Result<CapturedVerification, String> {
@@ -123,9 +113,8 @@ pub fn verify_captured_native_with_supporting_profiles(
     }
     let paths = inventory(&request)?;
     let native = NativeBindings {
-        fingerprint: native_fingerprint,
         supporting,
-        installed,
+        policy,
         workspace,
     };
     let (receipts, mut malformed) = receipts(raw)?;
@@ -276,31 +265,11 @@ fn validate(
                 }]);
             }
         }
-        let empty = RunnerState {
-            components: None,
-            error: None,
-            mutation_testing_sha256: None,
-        };
-        return Ok(rules::captured_generated_errors_with_installed(
+        return Ok(rules::captured_generated_errors_with_policy(
             payload,
             campaign,
-            runtime.map_or(&empty, |r| &r.runner),
-            |path| {
-                if path == crate::mutation_native_runner::FINGERPRINT_KEY {
-                    native
-                        .fingerprint
-                        .map(str::to_string)
-                        .or_else(|| runtime.and_then(|r| r.binding_sha256.get(path).cloned()))
-                } else {
-                    runtime.and_then(|r| r.binding_sha256.get(path).cloned())
-                }
-            },
-            |recorded| {
-                runtime
-                    .and_then(|r| r.lineage.as_ref())
-                    .is_some_and(|lineage| rules::lineage_payload_accepts(recorded, lineage))
-            },
-            native.installed,
+            runtime.and_then(Runtime::pinned),
+            native.policy,
             if workspace {
                 match native
                     .workspace
@@ -333,12 +302,7 @@ fn validate(
         || anchored,
         || match runtime {
             None => vec![missing_runner()],
-            Some(runtime) => rules::runner_errors_with(payload, &runtime.runner, |recorded| {
-                runtime
-                    .lineage
-                    .as_ref()
-                    .is_some_and(|lineage| rules::lineage_payload_accepts(recorded, lineage))
-            }),
+            Some(runtime) => rules::runner_errors_with(payload, runtime.runner.as_ref()),
         },
     ))
 }
@@ -359,28 +323,15 @@ fn summary_current(
         .as_object()
         .filter(|p| crate::mutation_native_runner::declared(p))
     {
-        crate::mutation_native_runner::errors_with_installed(
-            payload,
-            |path| {
-                if path == crate::mutation_native_runner::FINGERPRINT_KEY {
-                    native
-                        .fingerprint
-                        .map(str::to_string)
-                        .or_else(|| runtime.and_then(|r| r.binding_sha256.get(path).cloned()))
-                } else {
-                    None
-                }
-            },
-            |_| false,
-            native.installed,
-        )
-        .is_empty()
+        crate::mutation_native_runner::errors(payload, native.policy).is_empty()
     } else {
-        runtime.is_some_and(|runtime| {
-            Some(&receipt.value["runner_components_sha256"]) == runtime.runner.components.as_ref()
-                && receipt.value["runner_sha256"].as_str()
-                    == runtime.runner.mutation_testing_sha256.as_deref()
-        })
+        receipt
+            .value
+            .as_object()
+            .zip(runtime)
+            .is_some_and(|(payload, runtime)| {
+                rules::runner_errors_with(payload, runtime.runner.as_ref()).is_empty()
+            })
     };
     !campaign.source_drifted
         && receipt.value["manifest_sha256"] == campaign.manifest_sha256
@@ -486,47 +437,11 @@ fn reserve(
     Ok(())
 }
 fn runtime_guard(runtime: &Runtime) -> Result<(), String> {
-    let hash = |value: &str| {
-        value.len() == 64
-            && value
-                .bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-    };
-    if runtime.binding_sha256.values().any(|value| !hash(value)) {
-        return Err("captured runner hashes malformed or unavailable".into());
+    match &runtime.runner {
+        Some(runner) => inputs::pinned_runner_guard(runner, &runtime.binding_sha256),
+        None if runtime.binding_sha256.is_empty() => Ok(()),
+        None => Err("captured runner bindings require a pinned runner".into()),
     }
-    if runtime.runner.components.is_none() {
-        if runtime
-            .runner
-            .error
-            .as_deref()
-            .is_some_and(|error| !error.trim().is_empty())
-            && runtime.runner.mutation_testing_sha256.is_none()
-            && runtime.lineage.is_none()
-        {
-            return Ok(());
-        }
-        return Err("captured runner diagnostic is malformed".into());
-    }
-    let components = runtime
-        .runner
-        .components
-        .as_ref()
-        .and_then(Value::as_object)
-        .filter(|map| !map.is_empty())
-        .ok_or("captured runner component map unavailable")?;
-    if components
-        .values()
-        .any(|value| value.as_str().is_none_or(|value| !hash(value)))
-        || runtime
-            .runner
-            .mutation_testing_sha256
-            .as_deref()
-            .is_none_or(|value| !hash(value))
-    {
-        return Err("captured runner hashes malformed or unavailable".into());
-    }
-    Ok(())
 }
 
 fn inventory(request: &Request) -> Result<BTreeSet<String>, String> {

@@ -5,6 +5,7 @@ use crate::{
     mutation_corpus_patch::{Checker, PatchObservation},
 };
 use anyhow::{Context, Result};
+use conductor_native::mutation_native_runner::RunnerPolicy;
 use conductor_native::{
     mutation_corpus_delta as delta, mutation_corpus_receipts as receipts,
     mutation_corpus_territory::{self as territory, CampaignScope},
@@ -17,7 +18,8 @@ pub(crate) trait CorpusInputs {
     fn hash(&mut self, path: &str) -> Result<Option<String>>;
     fn present(&mut self, path: &str) -> Result<bool>;
     fn verify_inputs(&self) -> Result<()>;
-    fn native_inventory_absent(&mut self) -> Result<bool>;
+    /// Whether this is a complete Forge source tree; a partial one is an error.
+    fn native_source_present(&mut self) -> Result<bool>;
     fn supporting_inventory(
         &mut self,
         required: &BTreeMap<String, String>,
@@ -30,9 +32,6 @@ pub(crate) trait CorpusInputs {
 }
 impl CorpusInputs for Capture<'_> {
     fn hash(&mut self, path: &str) -> Result<Option<String>> {
-        if path == conductor_native::mutation_native_runner::FINGERPRINT_KEY {
-            return self.native_source_fingerprint();
-        }
         self.optional_hash(path)
     }
     fn present(&mut self, path: &str) -> Result<bool> {
@@ -47,8 +46,15 @@ impl CorpusInputs for Capture<'_> {
     fn verify_inputs(&self) -> Result<()> {
         self.verify()
     }
-    fn native_inventory_absent(&mut self) -> Result<bool> {
-        self.native_inventory_absent()
+    fn native_source_present(&mut self) -> Result<bool> {
+        if self.native_inventory_absent()? {
+            return Ok(false);
+        }
+        anyhow::ensure!(
+            self.native_source_fingerprint()?.is_some(),
+            "partial native source inventory"
+        );
+        Ok(true)
     }
     fn supporting_inventory(
         &mut self,
@@ -70,9 +76,6 @@ impl CorpusInputs for Capture<'_> {
 }
 impl CorpusInputs for crate::mutation_live_inputs::LiveInputs {
     fn hash(&mut self, path: &str) -> Result<Option<String>> {
-        if path == conductor_native::mutation_native_runner::FINGERPRINT_KEY {
-            return self.native_source_fingerprint();
-        }
         use sha2::{Digest, Sha256};
         Ok(self
             .read(path)?
@@ -84,8 +87,15 @@ impl CorpusInputs for crate::mutation_live_inputs::LiveInputs {
     fn verify_inputs(&self) -> Result<()> {
         self.verify()
     }
-    fn native_inventory_absent(&mut self) -> Result<bool> {
-        self.native_inventory_absent()
+    fn native_source_present(&mut self) -> Result<bool> {
+        if self.native_inventory_absent()? {
+            return Ok(false);
+        }
+        anyhow::ensure!(
+            self.native_source_fingerprint()?.is_some(),
+            "partial native source inventory"
+        );
+        Ok(true)
     }
     fn supporting_inventory(
         &mut self,
@@ -278,14 +288,21 @@ fn accepted_rows(
     }
     Ok((accepted, reasons))
 }
+struct CampaignFindings {
+    evidence: Option<Value>,
+    older_runner: Option<Value>,
+    unmeasured: Vec<Value>,
+    inert: Vec<Value>,
+}
+
 fn campaign_receipts(
     campaign: &Value,
     rows: &[(String, Value)],
     capture: &mut dyn CorpusInputs,
     bundle: Option<&RunnerBundle>,
-    installed: Option<&conductor_native::mutation_native_runner::InstalledIdentity>,
+    policy: RunnerPolicy<'_>,
     supporting: &Supporting<'_>,
-) -> Result<(Option<Value>, Vec<Value>, Vec<Value>)> {
+) -> Result<CampaignFindings> {
     let ordinary_cargo = campaign["generated"] == true
         && campaign["mutation_engine"] == "cargo-mutants"
         && campaign["generated_value"].is_null();
@@ -348,16 +365,7 @@ fn campaign_receipts(
             row,
             bundle.map_or(&empty, |bundle| &bundle.runner["components"]),
             |path| capture.hash(path),
-            |recorded| {
-                Ok(bundle
-                    .and_then(|bundle| bundle.lineage.as_ref())
-                    .is_some_and(|lineage| {
-                        conductor_native::mutation_evidence::captured_lineage_accepts(
-                            recorded, lineage,
-                        )
-                    }))
-            },
-            installed,
+            policy,
             identity,
         )
     };
@@ -375,8 +383,17 @@ fn campaign_receipts(
         None
     };
     let selected = receipts::newest_acceptable(&accepted, |_| Ok(None))?;
+    let older_runner = selected
+        .and_then(Value::as_object)
+        .and_then(conductor_native::mutation_runner_version::advisory)
+        .map(|detail| json!({"campaign_id":id,"detail":detail}));
     let (unmeasured, inert) = receipts::value_findings(&view, selected)?;
-    Ok((evidence, unmeasured, inert))
+    Ok(CampaignFindings {
+        evidence,
+        older_runner,
+        unmeasured,
+        inert,
+    })
 }
 fn scope(catalog: &Catalog, campaign: &Value) -> Result<CampaignScope> {
     let manifest = string(campaign, "manifest")?.trim_start_matches('/');
@@ -403,7 +420,7 @@ fn reproduction(
     catalog: &Catalog,
     capture: &mut dyn CorpusInputs,
     bundle: Option<&RunnerBundle>,
-    installed: Option<&conductor_native::mutation_native_runner::InstalledIdentity>,
+    policy: RunnerPolicy<'_>,
     changed: &[String],
     root: &Path,
     checker: &Checker<'_>,
@@ -412,14 +429,14 @@ fn reproduction(
     let mut interpreters = Vec::new();
     let mut interpreter_bindings = Vec::new();
     let mut evidence = Vec::new();
+    let mut older = Vec::new();
     let mut unmeasured = Vec::new();
     let mut inert = Vec::new();
     let mut scopes = Vec::new();
     let supporting_capture = crate::mutation_cargo_supporting::required_for(
         &catalog.contracts,
         &catalog.receipts,
-        || capture.hash(conductor_native::mutation_native_runner::FINGERPRINT_KEY),
-        installed,
+        policy,
     )
     .and_then(|required| {
         required
@@ -433,8 +450,7 @@ fn reproduction(
     let workspace_required = crate::mutation_cargo_supporting::workspace_required_for(
         &catalog.contracts,
         &catalog.receipts,
-        || capture.hash(conductor_native::mutation_native_runner::FINGERPRINT_KEY),
-        installed,
+        policy,
     )?;
     let workspace =
         crate::mutation_cargo_supporting::capture_workspace_profiles(workspace_required, |pins| {
@@ -458,16 +474,17 @@ fn reproduction(
             interpreter_bindings.push(binding);
         }
         let rows = grouped.get(id).map_or(&[][..], Vec::as_slice);
-        let (failure, missing, tests) =
-            campaign_receipts(campaign, rows, capture, bundle, installed, &supporting)?;
-        evidence.extend(failure);
-        unmeasured.extend(missing);
-        inert.extend(tests);
+        let found = campaign_receipts(campaign, rows, capture, bundle, policy, &supporting)?;
+        evidence.extend(found.evidence);
+        older.extend(found.older_runner);
+        unmeasured.extend(found.unmeasured);
+        inert.extend(found.inert);
         scopes.push(scope(catalog, campaign)?);
     }
     for rows in [
         &mut interpreters,
         &mut evidence,
+        &mut older,
         &mut unmeasured,
         &mut inert,
     ] {
@@ -494,7 +511,7 @@ fn reproduction(
         "host_pinned_interpreters":interpreters.len(),"absent_interpreters":absent,"uncovered_campaigns":evidence.len(),
         "campaigns_without_value_analysis":unmeasured.len(),"tests_that_kill_nothing":inert.len(),
         "uncovered_changed_files":uncovered.len(),"interpreters":interpreters,"evidence":evidence,
-        "unmeasured":unmeasured,"inert_tests":inert,"uncovered_files":uncovered});
+        "older_runner_receipts":older,"unmeasured":unmeasured,"inert_tests":inert,"uncovered_files":uncovered});
     Ok((output, interpreter_bindings))
 }
 pub(crate) struct AuditOptions<'a> {
@@ -533,6 +550,19 @@ impl PublicationEvidence<'_, '_> {
     }
 }
 
+/// Outside Forge's own tree the audit needs the operator's runner pin.
+fn runner_policy<'a>(
+    capture: &mut dyn CorpusInputs,
+    pin: Option<&'a crate::candidate_native_runner_pin::NativeRunnerPin>,
+) -> Result<RunnerPolicy<'a>> {
+    if capture.native_source_present()? {
+        return Ok(RunnerPolicy::ResultsVersion);
+    }
+    Ok(pin.map_or(RunnerPolicy::PinRequired, |pin| {
+        RunnerPolicy::Pinned(pin.identity())
+    }))
+}
+
 /// Run the corpus observation over held candidate inputs and operator pins.
 pub(crate) fn audit_installed(
     catalog: &Catalog,
@@ -542,20 +572,10 @@ pub(crate) fn audit_installed(
     checker: &Checker<'_>,
     options: AuditOptions<'_>,
 ) -> Result<(Value, u8, Value, Vec<Interpreter>)> {
-    let installed = if let Some(pin) = native_pin {
-        if capture.native_inventory_absent()? {
-            Some(pin.identity())
-        } else {
-            anyhow::ensure!(
-                capture
-                    .hash(conductor_native::mutation_native_runner::FINGERPRINT_KEY)?
-                    .is_some(),
-                "partial native source inventory"
-            );
-            None
-        }
+    let policy = if catalog.has_native_receipts || native_pin.is_some() {
+        runner_policy(capture, native_pin)?
     } else {
-        None
+        RunnerPolicy::PinRequired
     };
     let AuditOptions {
         changed,
@@ -574,7 +594,7 @@ pub(crate) fn audit_installed(
     capture.verify_inputs()?;
     let mut patches = patch_rows(catalog, checker, root)?;
     let (mut repro, interpreters) =
-        reproduction(catalog, capture, bundle, installed, changed, root, checker)?;
+        reproduction(catalog, capture, bundle, policy, changed, root, checker)?;
     let found = delta::findings(&patches, &repro)?;
     let recorded = json!({"schema_version":1,"note":"Registered mutant reproducibility debt; this baseline is a ratchet.",
         "stale_mutations":found["stale_mutations"],"unloadable_manifests":found["unloadable_manifests"],
@@ -606,6 +626,7 @@ pub(crate) fn audit_installed(
         for field in [
             "interpreters",
             "evidence",
+            "older_runner_receipts",
             "unmeasured",
             "inert_tests",
             "uncovered_files",

@@ -33,8 +33,8 @@ these independently measured bytes is an explicit operator input. A receipt, pro
 file, environment variable or model response cannot supply that authority.
 
 Installed mode is eligible only when all four Forge source roots (`native/forge`,
-`native/forge-cli`, `native/conductor-native`, `native/slop-core`) are absent. Complete
-in-tree inventories retain source-fingerprint validation; partial, symlinked or
+`native/forge-cli`, `native/conductor-native`, `native/slop-core`) are absent. With a
+complete in-tree inventory the receipt's `runner_results_version` decides; partial, symlinked or
 unreadable inventories never enable fallback. Inputs and absence observations are
 held and rechecked through final disposition. The running binary and all three
 receipt identity fields must match the selected pin; dirty receipts still fail.
@@ -582,7 +582,7 @@ A mutation receipt is one JSON file with two blocks (slice L):
 - **Summary** — plain JSON at the top level, byte-identical to what the
   pre-slice-L receipts carried: `campaign_id`, `status`, `generated_at`,
   score and killed/survived/timed-out counts, `source_sha256`,
-  `runner_components_sha256`, engine, base commit. Every reader that only
+  `runner_results_version`, `runner_components_sha256`, engine, base commit. Every reader that only
   wants to know *how a campaign went* keys off these and never decodes
   anything.
 - **Detail** — the per-mutant rows (`mutants`) and the value analysis
@@ -614,11 +614,11 @@ directory: every kept receipt is slimmed, and every other receipt of a
 campaign has its detail replaced by a `superseded_by` pointer. Which receipt
 is kept is the audit's decision, not the clock's — the CLI runs
 `mutation_patch_audit`'s own acceptance predicate first (a newer receipt can
-be rejected because its runner components match neither this runner nor any
-lineage entry) and hands the per-campaign keep-set to the native pass, so the
+be rejected because it describes source bytes this tree no longer holds)
+and hands the per-campaign keep-set to the native pass, so the
 receipt the audit reads afterwards is exactly the one whose detail survived.
 `--no-audit-keep-set` falls back to newest-passing-status, right only when no
-receipt was lineage-rejected.
+receipt was rejected by the audit.
 
 ### Slim receipts and the evidence gate
 
@@ -642,8 +642,9 @@ its message: each `receipt_rejections` entry is `{receipt, kind, detail}` with
 PASS, `RATCHET_HELD` included — one verdict, not a wall of follow-on schema
 noise — plus the two stale-PASS bindings, source drift and a manifest revision
 the campaign has moved past: the run was real, it is just not current, and the
-campaign re-runs), `superseded`, `runner_map_mismatch` (the component map and the
-core/adapter/scope-guard era bindings: same debt, the campaign re-runs),
+campaign re-runs), `superseded`, `runner_map_mismatch` (a runner results version below the
+minimum, or recorded runner hashes that are missing, malformed or contradictory:
+same debt, the campaign re-runs),
 `decode_error`, `schema_error` (the validator refuses the receipt's claim —
 including survivors outside the baseline, which contradict the PASS it
 asserts), `manifest_load_error`. The old free text survives verbatim as
@@ -673,21 +674,20 @@ mutants. Inventory uses libgit2 without invoking Git or its configured hooks;
 Rust source used for classification is held and rechecked. These are bounded
 observations with drift checks, not an atomic repository snapshot.
 
-Legacy Python-produced receipts need `--legacy-component-root /path/to/package-parent`
-containing `conductor/` and `tooling/`. This is observed identity, not execution
-authority. Omission leaves those receipts with unavailable-identity debt.
-Malformed optional lineage disables lineage matching and appears in
-`identity_diagnostics`; exact current component matching remains available.
+A receipt's `runner_results_version` decides whether its runner is still accepted.
+One below the minimum is rejected with a request to re-run the campaign; one that
+records no version is accepted, and its evidence row carries a `runner_advisory`.
+Editing or rebuilding Forge does not void receipts: the version rises only when a
+change alters how mutants are applied, how outcomes are decided, or what a receipt
+field means. The recorded runner hashes stay in the receipt as provenance.
 For a host with no native Forge source inventory, `--native-runner-pin FILE`
 and `--native-runner-pin-sha256 SHA256` select an independently held identity from
 `forge mutation identity`. The clean running executable must match that pin;
 partial native inventories cannot use it as a fallback. Candidate review retains
 its stricter external runner-bundle and grandfather requirements.
 
-The Make targets use these native commands. Their default legacy component root
-is the parent of this Forge checkout's configured package root, independently of
-`CONDUCTOR_HOST_ROOT`. Set `MUTATION_LEGACY_COMPONENT_ROOT` for another producer
-package and `MUTATION_REPORT_ARGS` for native options. Make does not discover which
+The Make targets use these native commands. Set `MUTATION_REPORT_ARGS` for native
+options. Make does not discover which
 Python installation an earlier `uv run` selected. The Python public APIs remain
 for existing host integrations; they are not invoked by these targets.
 
@@ -826,10 +826,10 @@ inputs differ from HEAD records `source_matches_git: false`, and validators reje
 its receipts. Unrelated dirty documentation does not change that stamp. Evidence
 requires committed native inputs.
 
-Native-runner schema v2 compares the compiled source fingerprint with the audited
-native source inventory: source trees, Cargo manifests/lockfiles, build scripts
-and declared embedded assets. The former v1 partial component list is rejected;
-lineage cannot waive a stale native fingerprint. A source-less host needs the
+Native-runner schema v2 records the compiled source fingerprint over source trees,
+Cargo manifests/lockfiles, build scripts and declared embedded assets. The former v1
+partial component list is rejected. Only an operator pin compares that fingerprint.
+A source-less host needs the
 explicit [installed native pin](#installed-native-runner-identity) for native
 candidate/corpus validation; missing sources alone never establish identity.
 This is cooperative source/build/binary consistency, not authenticated producer

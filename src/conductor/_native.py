@@ -2,7 +2,7 @@
 
 Every native primitive the agent tooling uses is imported here and nowhere else in
 ``conductor/``. The symbols come from two conductor-owned Rust crates under
-``tooling/native``: ``conductor_native`` (mutation campaigns, receipts, evidence,
+``native``: ``conductor_native`` (mutation campaigns, receipts, evidence,
 dead-test and untracked-import closure), which is required, and ``slop_core`` (the
 ablation engine and test index behind the equivalence probe), whose absence is decided
 once, here, at import time -- see :func:`slop_core`. The project's research crate,
@@ -16,6 +16,7 @@ scope.
 from __future__ import annotations
 
 from conductor_native import (
+    RUNNER_RESULTS_VERSION,
     DeadTestsAnalysisNative,
     DeadTestsResolverNative,
     admission_errors_native,
@@ -47,13 +48,12 @@ from conductor_native import (
     mutation_patch_paths_native,
     mutation_plan_native,
     mutation_registry_patterns_native,
-    mutation_runner_lineage_accepts_native,
+    mutation_runner_advisory_native,
+    mutation_runner_rejection_native,
     mutation_rust_test_surface_native,
     mutation_source_drift_native,
     mutation_test_inventory_native,
     native_reuse_candidates_native,
-    native_runner_rejection,
-    native_source_fingerprint,
     normalize_duplicate_rows_native,
     normalize_jscpd_report_native,
     normalize_mutation_path_native,
@@ -338,6 +338,7 @@ def slop_core():
 
 
 __all__ = [
+    "RUNNER_RESULTS_VERSION",
     "SLOP_CORE_BUILD_HINT",
     "SLOP_CORE_UNAVAILABLE",
     "DeadTestsAnalysisNative",
@@ -386,7 +387,8 @@ __all__ = [
     "mutation_plan_native",
     "mutation_refresh_native",
     "mutation_registry_patterns_native",
-    "mutation_runner_lineage_accepts_native",
+    "mutation_runner_advisory_native",
+    "mutation_runner_rejection_native",
     "mutation_rust_test_surface_native",
     "mutation_source_drift_native",
     "mutation_test_inventory_native",
@@ -397,8 +399,6 @@ __all__ = [
     "mutation_value_parse_junit_native",
     "mutation_value_pytest_identity_native",
     "native_reuse_candidates_native",
-    "native_runner_rejection",
-    "native_source_fingerprint",
     "normalize_duplicate_rows_native",
     "normalize_jscpd_report_native",
     "normalize_mutation_path_native",

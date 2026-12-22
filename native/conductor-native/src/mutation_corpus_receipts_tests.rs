@@ -16,7 +16,7 @@ fn corpus_passing_statuses_reject_partial_diagnostics_for_all_runner_kinds() {
                     if native {
                         receipt["runner_kind"] = json!("forge-native");
                     }
-                    let reason = rejection(&c, &receipt, &json!({}), |_| Ok(None), |_| Ok(false))
+                    let reason = rejection(&c, &receipt, &json!({}), |_| Ok(None))
                         .unwrap()
                         .unwrap();
                     assert!(reason.contains("partial engine diagnostics"), "{reason}");
@@ -34,7 +34,7 @@ fn corpus_stopped_statuses_keep_their_original_rejection() {
         let receipt = json!({"status":status,"engine_partial_progress":null,
             "engine_partial_progress_error":"partial report unavailable"});
         assert_eq!(
-            rejection(&c, &receipt, &json!({}), |_| Ok(None), |_| Ok(false)).unwrap(),
+            rejection(&c, &receipt, &json!({}), |_| Ok(None)).unwrap(),
             Some(format!("status={status}"))
         );
     }
@@ -54,49 +54,44 @@ fn campaign<'a>(symbols: &'a BTreeSet<String>) -> Campaign<'a> {
 fn status_runner_and_tree_pins_are_checked_without_equating_ratchet_with_pass() {
     let symbols = BTreeSet::from(["src/symbol.py".to_owned()]);
     let c = campaign(&symbols);
-    let runner = json!({"runner":"a"});
-    let receipt = json!({"status":"RATCHET_HELD", "runner_components_sha256":{"runner":"a"},
+    let (old, new) = ("a".repeat(64), "b".repeat(64));
+    let orchestrator = "conductor/mutation_testing.py";
+    let runner = json!({orchestrator:new});
+    let receipt = json!({"status":"RATCHET_HELD", "runner_sha256":new,
+        "runner_components_sha256":{orchestrator:new,"tooling/retired-copy.rs":old},
         "source_sha256":{"src/file.py":"one","src/symbol.py":"old"}});
     assert_eq!(
-        rejection(
-            &c,
-            &receipt,
-            &runner,
-            |_| Ok(Some("one".into())),
-            |_| Ok(false)
-        )
-        .unwrap(),
+        rejection(&c, &receipt, &runner, |_| Ok(Some("one".into()))).unwrap(),
         None
     );
-    assert!(rejection(
-        &c,
-        &receipt,
-        &runner,
-        |_| Ok(Some("different".into())),
-        |_| Ok(false)
-    )
-    .unwrap()
-    .is_some());
+    assert!(
+        rejection(&c, &receipt, &runner, |_| Ok(Some("different".into())))
+            .unwrap()
+            .is_some()
+    );
     let mut bad = receipt.clone();
     bad["status"] = json!("TIMEOUT");
     assert_eq!(
-        rejection(&c, &bad, &runner, |_| Ok(None), |_| Ok(false))
+        rejection(&c, &bad, &runner, |_| Ok(None))
             .unwrap()
             .as_deref(),
         Some("status=TIMEOUT")
     );
     bad = receipt.clone();
-    bad["runner_components_sha256"] = json!({"runner":"old"});
-    assert!(
-        rejection(&c, &bad, &runner, |_| Ok(Some("one".into())), |_| Ok(false))
-            .unwrap()
-            .is_some()
-    );
-    assert!(
-        rejection(&c, &bad, &runner, |_| Ok(Some("one".into())), |_| Ok(true))
-            .unwrap()
-            .is_none()
-    );
+    bad["runner_sha256"] = json!(old);
+    bad["runner_components_sha256"] = json!({orchestrator:old});
+    let judge = |value: &Value, runner: &Value| {
+        rejection(&c, value, runner, |_| Ok(Some("one".into()))).unwrap()
+    };
+    assert!(judge(&bad, &runner).unwrap().contains("operator-pinned"));
+    assert!(judge(&receipt, &json!({})).is_some());
+    bad = receipt.clone();
+    bad["runner_results_version"] = json!(0);
+    assert!(judge(&bad, &runner).unwrap().contains("re-run"));
+    // The corpus audit never asked for the separate orchestrator hash.
+    bad = receipt.clone();
+    bad.as_object_mut().unwrap().remove("runner_sha256");
+    assert_eq!(judge(&bad, &runner), None);
 }
 #[test]
 fn newest_acceptable_uses_timestamp_and_preserves_first_equal_timestamp() {
@@ -238,8 +233,7 @@ mod native_receipts {
                 value,
                 &json!({}),
                 |_| Ok(Some("e".repeat(64))),
-                |_| Ok(false),
-                None,
+                native_runner::RunnerPolicy::ResultsVersion,
                 identity,
             )
             .unwrap()
@@ -303,8 +297,7 @@ mod native_receipts {
                 value,
                 &json!({}),
                 |_| Ok(Some("e".repeat(64))),
-                |_| Ok(false),
-                None,
+                native_runner::RunnerPolicy::ResultsVersion,
                 binding,
             )
             .unwrap()
@@ -358,8 +351,7 @@ mod native_receipts {
             &receipt,
             &json!({}),
             |_| Ok(Some("e".repeat(64))),
-            |_| Ok(false),
-            None,
+            native_runner::RunnerPolicy::ResultsVersion,
             Some(&expected),
         )
         .unwrap()
@@ -410,8 +402,7 @@ mod native_receipts {
                 row,
                 &json!({}),
                 |_| Ok(Some("e".repeat(64))),
-                |_| Ok(false),
-                None,
+                native_runner::RunnerPolicy::ResultsVersion,
                 Some(&expected),
             )
             .unwrap()
@@ -430,8 +421,7 @@ mod native_receipts {
             &receipt,
             &json!({"legacy":"a"}),
             |_| Ok(Some("e".repeat(64))),
-            |_| Ok(false),
-            None,
+            native_runner::RunnerPolicy::ResultsVersion,
             Some(&expected),
         )
         .unwrap()
@@ -439,7 +429,7 @@ mod native_receipts {
         assert!(error.contains("requires a native runner"), "{error}");
     }
 
-    fn judged(receipt: &Value, hash: &str, lineage: bool) -> Option<String> {
+    fn judged(receipt: &Value, hash: &str) -> Option<String> {
         let symbols = std::collections::BTreeSet::new();
         let campaign = Campaign {
             campaign_id: "c",
@@ -450,13 +440,9 @@ mod native_receipts {
             declares_value_analysis: false,
             source_symbols: &symbols,
         };
-        rejection(
-            &campaign,
-            receipt,
-            &json!({}),
-            |_| Ok(Some(hash.to_owned())),
-            |_| Ok(lineage),
-        )
+        rejection(&campaign, receipt, &json!({}), |_| {
+            Ok(Some(hash.to_owned()))
+        })
         .expect("rejection")
     }
 
@@ -467,23 +453,23 @@ mod native_receipts {
             .as_object_mut()
             .unwrap()
             .remove("execution_grants_sha256");
-        assert!(judged(&receipt, &"e".repeat(64), true)
+        assert!(judged(&receipt, &"e".repeat(64))
             .unwrap()
             .contains("historical"));
         let mut receipt = native_receipt();
         receipt["process_cleanup"]["commands_observed"] = json!(2);
-        assert!(judged(&receipt, &"e".repeat(64), true)
+        assert!(judged(&receipt, &"e".repeat(64))
             .unwrap()
             .contains("inconsistent"));
         let mut receipt = native_receipt();
         receipt["snapshot"]["removed"] = json!(false);
-        assert!(judged(&receipt, &"e".repeat(64), true)
+        assert!(judged(&receipt, &"e".repeat(64))
             .unwrap()
             .contains("inconsistent"));
     }
 
     #[test]
-    fn installed_pin_is_only_used_when_source_fingerprint_is_unavailable() {
+    fn an_operator_pin_requires_that_exact_native_runner() {
         let receipt = native_receipt();
         let symbols = BTreeSet::new();
         let c = campaign(&symbols);
@@ -492,30 +478,23 @@ mod native_receipts {
             compiled_source_sha256: "e".repeat(64),
             compiled_git_commit: "f".repeat(40),
         };
-        let check = |fingerprint: Option<String>| {
-            rejection_with_installed(
+        let check = |pin: &native_runner::InstalledIdentity| {
+            let hash = |_: &str| Ok(Some("e".repeat(64)));
+            rejection_with_policy(
                 &c,
                 &receipt,
                 &json!({}),
-                |path| {
-                    Ok(if path == native_runner::FINGERPRINT_KEY {
-                        fingerprint.clone()
-                    } else {
-                        Some("e".repeat(64))
-                    })
-                },
-                |_| Ok(false),
-                Some(&pin),
+                hash,
+                native_runner::RunnerPolicy::Pinned(pin),
             )
             .unwrap()
         };
-        assert!(check(None).is_none());
-        assert!(check(Some("a".repeat(64))).is_some());
-        assert!(
-            rejection(&c, &receipt, &json!({}), |_| Ok(None), |_| Ok(false))
-                .unwrap()
-                .is_some()
-        );
+        assert_eq!(check(&pin), None);
+        let other = native_runner::InstalledIdentity {
+            executable_sha256: "a".repeat(64),
+            ..pin
+        };
+        assert!(check(&other).unwrap().contains("operator-pinned"));
     }
 
     fn fest_receipt(
@@ -575,8 +554,7 @@ mod native_receipts {
                 value,
                 &json!({}),
                 |_| Ok(Some("e".repeat(64))),
-                |_| Ok(false),
-                None,
+                native_runner::RunnerPolicy::ResultsVersion,
                 identity,
             )
             .unwrap()
@@ -621,8 +599,7 @@ mod native_receipts {
             &receipt,
             &json!({}),
             |_| Ok(Some("e".repeat(64))),
-            |_| Ok(false),
-            None,
+            native_runner::RunnerPolicy::ResultsVersion,
             Some(&expected),
         )
         .unwrap();
@@ -630,13 +607,14 @@ mod native_receipts {
     }
 
     #[test]
-    fn native_receipts_bind_to_this_tree_or_lineage() {
-        let receipt = native_receipt();
-        assert_eq!(judged(&receipt, &"e".repeat(64), false), None);
-        assert_eq!(
-            judged(&receipt, "other", false).as_deref(),
-            Some("native runner source fingerprint is unavailable or differs from this tree")
-        );
+    fn native_receipts_are_judged_by_results_version_and_source_under_test() {
+        let mut receipt = native_receipt();
+        assert_eq!(judged(&receipt, &"e".repeat(64)), None);
+        assert!(judged(&receipt, "changed source").is_some());
+        receipt["runner_results_version"] = json!(0);
+        assert!(judged(&receipt, &"e".repeat(64))
+            .unwrap()
+            .contains("re-run this campaign"));
     }
 
     #[test]
@@ -644,7 +622,7 @@ mod native_receipts {
         let mut receipt = native_receipt();
         receipt["native_runner"]["source_matches_git"] = json!(false);
         assert_eq!(
-            judged(&receipt, "c", true).as_deref(),
+            judged(&receipt, "c").as_deref(),
             Some("native_runner was built from a dirty source tree")
         );
     }
@@ -653,9 +631,6 @@ mod native_receipts {
     fn a_non_passing_native_status_stops_before_identity() {
         let mut receipt = native_receipt();
         receipt["status"] = json!("CANCELLED");
-        assert_eq!(
-            judged(&receipt, "c", true).as_deref(),
-            Some("status=CANCELLED")
-        );
+        assert_eq!(judged(&receipt, "c").as_deref(), Some("status=CANCELLED"));
     }
 }

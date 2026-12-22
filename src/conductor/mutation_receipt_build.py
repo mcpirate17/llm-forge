@@ -4,8 +4,8 @@ Split out of the runner so the orchestration in `mutation_testing` stays about
 running things, and because these two ends are what a receipt's integrity rests
 on: `_open_receipt` captures every hash binding from the tree as it is before
 anything runs, and `_score_receipt` decides the status those bindings vouch for.
-Both are declared runner components -- a change in here changes what a receipt
-means, so it must invalidate the receipts pinned to the old behaviour.
+A change here that alters what a receipt means must raise the runner results version
+in `native/conductor-native/src/mutation_runner_version.rs`.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from conductor._native import RUNNER_RESULTS_VERSION
 from conductor.mutation_campaign_model import (
     RECEIPT_SCHEMA,
     Campaign,
@@ -121,6 +122,7 @@ def _open_receipt(
     interpreter = _pin_interpreter(campaign.test_argv)[0]
     return {
         "schema_version": RECEIPT_SCHEMA,
+        "runner_results_version": RUNNER_RESULTS_VERSION,
         "campaign_id": campaign.campaign_id,
         "manifest": campaign.manifest_path.relative_to(repo_root).as_posix(),
         "manifest_sha256": campaign.manifest_sha256,

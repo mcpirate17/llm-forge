@@ -285,49 +285,54 @@ fn receipts_are_indexed_by_their_declared_id_not_their_filename() {
 }
 
 #[test]
-fn a_receipt_is_evidence_only_when_a_known_runner_produced_it() {
+fn a_receipt_is_evidence_when_its_runner_results_version_is_accepted() {
     let case = f::isolated_case();
     Python::attach(|py| {
-        let current = f::current();
         let campaign = f::campaign(py, case.root(), "corpus", &[]);
         let check = f::audit(py).getattr("_receipt_rejection").unwrap();
+        let older = json!({"status":"PASS", "runner_sha256":"b".repeat(64),
+            "runner_components_sha256":{"conductor/mutation_testing.py":"b".repeat(64)}});
+        let with = |field: &str, value: Value| {
+            let mut receipt = older.clone();
+            receipt[field] = value;
+            receipt
+        };
         for (receipt, expected) in [
+            (older.clone(), None),
+            (with("runner_results_version", json!(1)), None),
+            (with("status", json!("RATCHET_HELD")), None),
             (
-                json!({"status":"PASS", "runner_components_sha256": current}),
-                None,
-            ),
-            (
-                json!({"status":"BASELINE_FAILED", "runner_components_sha256": current}),
+                with("status", json!("BASELINE_FAILED")),
                 Some("status=BASELINE_FAILED"),
             ),
+            (
+                with("runner_results_version", json!(0)),
+                Some("re-run this campaign"),
+            ),
+            // This audit never read the separate orchestrator hash.
+            (with("runner_sha256", Value::Null), None),
             (json!({"status":"PASS"}), Some("no runner component map")),
             (
-                json!({"status":"PASS", "runner_components_sha256":{"conductor/mutation_testing.py":"b".repeat(64)}}),
-                Some("runner components match neither this runner nor any lineage entry"),
-            ),
-            (
-                json!({"status":"RATCHET_HELD", "runner_components_sha256": current}),
-                None,
-            ),
-            (
-                json!({"status":"RATCHET_HELD", "runner_components_sha256":{"conductor/mutation_testing.py":"b".repeat(64)}}),
-                Some("runner components match neither this runner nor any lineage entry"),
+                with("runner_components_sha256", json!({"a.py":"edited"})),
+                Some("runner component map is malformed"),
             ),
         ] {
             let actual = check
                 .call1((
                     f::json_to_py(py, &receipt),
-                    f::json_to_py(py, &current),
-                    path(py, case.root()),
                     f::tree(py, case.root()),
                     &campaign,
                 ))
+                .unwrap()
+                .extract::<Option<String>>()
                 .unwrap();
-            assert_eq!(
-                actual.extract::<Option<String>>().unwrap().as_deref(),
-                expected,
-                "receipt={receipt}"
-            );
+            match expected {
+                None => assert_eq!(actual, None, "receipt={receipt}"),
+                Some(text) => assert!(
+                    actual.as_deref().unwrap_or("accepted").contains(text),
+                    "receipt={receipt} actual={actual:?}"
+                ),
+            }
         }
         let statuses: std::collections::BTreeSet<String> = f::audit(py)
             .getattr("PASSING_RECEIPT_STATUSES")
@@ -345,17 +350,15 @@ fn a_receipt_is_evidence_only_when_a_known_runner_produced_it() {
 fn one_acceptable_receipt_covers_a_campaign_and_none_leaves_it_uncovered() {
     let case = f::isolated_case();
     Python::attach(|py| {
-        let current = f::current();
         let campaign = f::campaign(py, case.root(), "corpus", &[]);
-        let good = json!({"status":"PASS", "runner_components_sha256":current});
-        let stale = json!({"status":"PASS", "runner_components_sha256":{"conductor/mutation_testing.py":"b".repeat(64)}});
+        let good = f::value_receipt(&f::current(), Value::Null, "20260905T000000Z");
+        let mut stale = good.clone();
+        stale["runner_results_version"] = json!(0);
         let verdict = f::audit(py).getattr("_evidence_verdict").unwrap();
         let arguments = |rows: Value| {
             (
                 campaign.clone(),
                 f::json_to_py(py, &rows),
-                f::json_to_py(py, &current),
-                path(py, case.root()),
                 f::tree(py, case.root()),
             )
         };
@@ -378,7 +381,7 @@ fn one_acceptable_receipt_covers_a_campaign_and_none_leaves_it_uncovered() {
         assert!(unusable["detail"]
             .as_str()
             .unwrap()
-            .contains("runner components"));
+            .contains("re-run this campaign"));
         assert_eq!(unusable["receipts"], 2);
     });
 }
@@ -397,7 +400,6 @@ fn a_campaign_is_unmeasured_or_its_inert_tests_are_named() {
             case.root(),
             &[campaign.clone(), measured.clone()],
             &json!({"measured":[receipt]}),
-            &current,
         );
         assert_eq!(unmeasured[0]["campaign_id"], "unmeasured");
         assert_eq!(unmeasured[0]["reason"], "NO_VALUE_ANALYSIS");
@@ -407,19 +409,10 @@ fn a_campaign_is_unmeasured_or_its_inert_tests_are_named() {
             .contains("nothing measures"));
         assert_eq!(inert[0]["nodeid"], "t.py::test_inert");
         assert_eq!(inert[0]["reason"], "KILLS_NOTHING");
-        let stale = f::value_receipt(
-            &json!({"conductor/mutation_testing.py":"b".repeat(64)}),
-            value.clone(),
-            "20260905T000000Z",
-        );
+        let mut stale = f::value_receipt(&current, value.clone(), "20260905T000000Z");
+        stale["runner_results_version"] = json!(0);
         assert_eq!(
-            f::value_verdicts(
-                py,
-                case.root(),
-                &[measured],
-                &json!({"measured":[stale]}),
-                &current
-            ),
+            f::value_verdicts(py, case.root(), &[measured], &json!({"measured":[stale]})),
             (json!([]), json!([]))
         );
         let (unmeasured, inert) = f::value_verdicts(
@@ -427,7 +420,6 @@ fn a_campaign_is_unmeasured_or_its_inert_tests_are_named() {
             case.root(),
             std::slice::from_ref(&campaign),
             &json!({"unmeasured":[f::value_receipt(&current, value, "20260908T000000Z")]}),
-            &current,
         );
         assert_eq!(unmeasured, json!([]));
         assert_eq!(inert[0]["nodeid"], "t.py::test_inert");
@@ -437,7 +429,6 @@ fn a_campaign_is_unmeasured_or_its_inert_tests_are_named() {
             case.root(),
             std::slice::from_ref(&generated),
             &json!({"unmeasured":[f::value_receipt(&current, Value::Null, "20260908T000000Z")]}),
-            &current,
         );
         assert_eq!((missing, inert), (json!([]), json!([])));
         let (invalid, inert) = f::value_verdicts(
@@ -445,7 +436,6 @@ fn a_campaign_is_unmeasured_or_its_inert_tests_are_named() {
             case.root(),
             &[generated],
             &json!({"unmeasured":[f::value_receipt(&current, json!({"tests":[{"nodeid":"t.py::bad"}]}), "20260908T000000Z")]}),
-            &current,
         );
         assert_eq!(invalid[0]["reason"], "INVALID_VALUE_ANALYSIS");
         assert!(invalid[0]["detail"]
@@ -470,8 +460,6 @@ fn the_newest_acceptable_receipt_is_the_one_that_speaks() {
             (
                 campaign.clone(),
                 f::json_to_py(py, &receipts),
-                f::json_to_py(py, &current),
-                path(py, case.root()),
                 f::tree(py, case.root()),
             )
         };

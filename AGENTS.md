@@ -4,7 +4,7 @@ llm-forge ships `conductor`, including governance tools for host projects. The L
 repository's governance policy applies only to LLM, not to work in llm-forge. Forge
 does not require governance claims, candidate-gate receipts, or mutation evidence to
 land changes. Its ordinary tests, code-quality checks, and contribution rules below
-still apply to work on `src/conductor/`, `src/tooling/` and `native/`.
+still apply to work on `src/conductor/` and `native/`.
 
 ## Agent delegation
 

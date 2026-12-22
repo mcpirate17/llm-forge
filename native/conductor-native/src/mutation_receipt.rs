@@ -1,6 +1,6 @@
 //! Receipt loading and immutable mutation-evidence validation.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -13,6 +13,7 @@ use sha2::{Digest, Sha256};
 use crate::mutation_manifest::{
     lexical_absolute, python_repr, safe_relative, CampaignContract, ValueContract,
 };
+use crate::mutation_runner_version as runner_version;
 use crate::receipt_slim::expand_receipt;
 
 const RECEIPT_SCHEMA: &str = "llm.mutation-testing.receipt.v3";
@@ -86,18 +87,14 @@ pub(crate) fn default_anchor_registry_path() -> String {
     ANCHOR_REGISTRY_PATH.to_owned()
 }
 
-fn sha256_file(path: &Path) -> Option<String> {
-    crate::mutation_evidence::inputs::read_bounded(path, 32 * 1024 * 1024)
-        .ok()
-        .flatten()
-        .map(|bytes| format!("{:x}", Sha256::digest(bytes)))
-}
-
+/// A runner the operator pinned for a review. Receipts must then come from exactly
+/// that runner, so a candidate cannot vouch for itself with a runner it edited.
+/// Without a pin, the runner results version alone decides.
 #[derive(Debug, Deserialize)]
-pub(crate) struct RunnerState {
-    pub(crate) components: Option<Value>,
-    pub(crate) error: Option<String>,
-    pub(crate) mutation_testing_sha256: Option<String>,
+#[serde(deny_unknown_fields)]
+pub(crate) struct PinnedRunner {
+    pub(crate) components: Map<String, Value>,
+    pub(crate) mutation_testing_sha256: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -121,35 +118,19 @@ pub(crate) struct Receipt {
 
 pub(crate) struct ValidationContext<'a> {
     pub(crate) repo_root: &'a Path,
-    /// Where a bare `conductor/...` runner-component literal resolves from -- the
-    /// package's parent directory, per this tree's own layout configuration. Distinct
-    /// from `repo_root`: a manifest path or receipt location is spelled relative to the
-    /// true repo root even under a src layout, but `core_sha256`, `scope_guard_sha256`,
-    /// `adapter_sha256` and the runner lineage file are spelled `conductor/...` and must
-    /// join onto the package's parent instead.
-    pub(crate) package_root: &'a Path,
     pub(crate) anchor_repo: &'a Path,
-    pub(crate) runner: &'a RunnerState,
     pub(crate) anchor: &'a AnchorConfig,
 }
 
 #[derive(Debug, Deserialize)]
 struct ReceiptValidationRequest {
     repo_root: String,
-    package_root: String,
     anchor_repo: String,
     campaign: CampaignContract,
     receipt: Value,
     receipt_path: Option<String>,
     receipt_bytes: Option<Vec<u8>>,
-    runner: RunnerState,
     anchor: AnchorConfig,
-}
-
-#[derive(Debug, Deserialize)]
-struct LineageRequest {
-    package_root: String,
-    recorded: Option<Value>,
 }
 
 fn exact_parse_error(path: &Path, bytes: &[u8]) -> String {
@@ -469,40 +450,6 @@ fn anchor_blob_errors(
     Vec::new()
 }
 
-fn lineage_accepts(recorded: Option<&Value>, package_root: &Path) -> bool {
-    let path = package_root.join("conductor/mutation_runner_lineage.json");
-    let Some(bytes) = crate::mutation_evidence::inputs::read_bounded(&path, 1024 * 1024)
-        .ok()
-        .flatten()
-    else {
-        return false;
-    };
-    let Ok(payload) = serde_json::from_slice::<Value>(&bytes) else {
-        return false;
-    };
-    lineage_payload_accepts(recorded, &payload)
-}
-pub(crate) fn lineage_payload_accepts(recorded: Option<&Value>, payload: &Value) -> bool {
-    let Some(Value::Object(_)) = recorded else {
-        return false;
-    };
-    if payload.get("schema_version").and_then(Value::as_i64) != Some(1) {
-        return false;
-    }
-    let Some(entries) = payload.get("entries").and_then(Value::as_array) else {
-        return false;
-    };
-    for entry in entries {
-        let Some(entry) = entry.as_object() else {
-            continue;
-        };
-        if entry.get("runner_components_sha256") == recorded {
-            return true;
-        }
-    }
-    false
-}
-
 fn value_receipt_errors(value: Option<&Value>, contract: &ValueContract) -> Vec<Rejection> {
     let Some(Value::Object(payload)) = value else {
         return vec![reject(
@@ -556,52 +503,41 @@ fn value_receipt_errors(value: Option<&Value>, contract: &ValueContract) -> Vec<
     errors
 }
 
-/// Check the runner that produced a receipt is the runner on disk, or a recorded ancestor.
+/// Decide whether the runner that produced a receipt is acceptable.
 ///
-/// Shared by both acceptance rules: whichever kind of campaign a receipt belongs to, evidence
-/// produced by a runner nobody can reconstruct is not evidence. Every failure here is the
-/// same debt class: the receipt pins a runner era that is neither current nor recorded,
-/// so the campaign needs a re-run, not a repair.
-fn runner_errors(payload: &Map<String, Value>, context: &ValidationContext<'_>) -> Vec<Rejection> {
-    runner_errors_with(payload, context.runner, |recorded| {
-        lineage_accepts(recorded, context.package_root)
-    })
-}
+/// Shared by both acceptance rules. Every failure here is the same debt class: the
+/// campaign needs a re-run, not a repair.
 pub(crate) fn runner_errors_with(
     payload: &Map<String, Value>,
-    runner: &RunnerState,
-    lineage: impl Fn(Option<&Value>) -> bool,
+    pinned: Option<&PinnedRunner>,
 ) -> Vec<Rejection> {
-    let mut errors = Vec::new();
-    if let Some(error) = &runner.error {
-        errors.push(reject(RejectionKind::RunnerMapMismatch, error.clone()));
-    } else if let Some(components) = &runner.components {
-        let recorded = payload.get("runner_components_sha256");
-        if recorded != Some(components) && !lineage(recorded) {
-            errors.push(reject(
-                RejectionKind::RunnerMapMismatch,
-                "runner component hash map mismatch",
-            ));
-        } else if recorded == Some(components)
-            && payload.get("runner_sha256").and_then(Value::as_str)
-                != runner.mutation_testing_sha256.as_deref()
-        {
-            errors.push(reject(
-                RejectionKind::RunnerMapMismatch,
-                "runner hash mismatch",
-            ));
-        }
+    if let Some(detail) = runner_version::rejection(payload)
+        .or_else(|| runner_version::recorded_hashes_error(payload))
+    {
+        return vec![reject(RejectionKind::RunnerMapMismatch, detail)];
     }
-    errors
+    let Some(pinned) = pinned else {
+        return Vec::new();
+    };
+    let recorded = &payload["runner_components_sha256"];
+    if !crate::mutation_runner_version::pinned_components_match(&pinned.components, recorded)
+        || payload.get("runner_sha256").and_then(Value::as_str)
+            != Some(&pinned.mutation_testing_sha256)
+    {
+        return vec![reject(
+            RejectionKind::RunnerMapMismatch,
+            "runner component hash map mismatch with the operator-pinned runner",
+        )];
+    }
+    Vec::new()
 }
 
 #[path = "mutation_receipt_generated.rs"]
 mod generated;
 pub(crate) use generated::generated_errors_with as captured_generated_errors;
-pub(crate) use generated::generated_errors_with_installed as captured_generated_errors_with_installed;
+pub(crate) use generated::generated_errors_with_policy as captured_generated_errors_with_policy;
 #[cfg(test)]
 pub(crate) use generated::generated_outcome_errors;
-use generated::generated_receipt_errors;
 
 /// The reviewed rule's mutant cross-check: the receipt's result rows are the
 /// manifest's chosen mutations, in order, each killed with its recorded patch
@@ -692,7 +628,7 @@ fn reviewed_receipt_errors(
                 campaign,
             )
         },
-        || runner_errors(payload, context),
+        || runner_errors_with(payload, None),
     )
 }
 pub(crate) fn reviewed_errors_with(
@@ -816,7 +752,7 @@ pub(crate) fn receipt_errors(
         )];
     };
     if campaign.generated {
-        return generated_receipt_errors(payload, campaign, context);
+        return generated::generated_errors_with(payload, campaign, None);
     }
     reviewed_receipt_errors(receipt, payload, campaign, context)
 }
@@ -851,7 +787,6 @@ pub(crate) fn validate(request: &Value) -> Result<Value, String> {
     let request: ReceiptValidationRequest = serde_json::from_value(request.clone())
         .map_err(|error| format!("invalid receipt request: {error}"))?;
     let root = lexical_absolute(Path::new(&request.repo_root))?;
-    let package_root = lexical_absolute(Path::new(&request.package_root))?;
     let anchor_repo = lexical_absolute(Path::new(&request.anchor_repo))?;
     let raw_path = request.receipt_path.unwrap_or_default();
     let path = if raw_path.is_empty() {
@@ -888,9 +823,7 @@ pub(crate) fn validate(request: &Value) -> Result<Value, String> {
     };
     let context = ValidationContext {
         repo_root: &root,
-        package_root: &package_root,
         anchor_repo: &anchor_repo,
-        runner: &request.runner,
         anchor: &request.anchor,
     };
     // This seam keeps its stable string-array output: the kinds travel with the
@@ -902,12 +835,6 @@ pub(crate) fn validate(request: &Value) -> Result<Value, String> {
     ))))
 }
 
-pub(crate) fn accepts_lineage(request: &Value) -> Result<bool, String> {
-    let request: LineageRequest =
-        serde_json::from_value(request.clone()).map_err(|error| error.to_string())?;
-    let root = lexical_absolute(Path::new(&request.package_root))?;
-    Ok(lineage_accepts(request.recorded.as_ref(), &root))
-}
 #[cfg(feature = "python")]
 #[path = "mutation_receipt_bindings.rs"]
 mod bindings;

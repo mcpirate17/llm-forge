@@ -7,9 +7,8 @@ blob), and every other receipt of that campaign has its detail replaced by a
 ``{"superseded_by": "<kept file>"}`` pointer.
 
 Which receipt keeps its detail is the audit's decision, not the clock's:
-``mutation_patch_audit._acceptable_receipt`` can reject a NEWER receipt (its
-runner components may match neither this runner nor any lineage entry -- a
-parallel slice's clone) while accepting an older sibling, so this CLI runs
+``mutation_patch_audit._acceptable_receipt`` can reject a NEWER receipt (it may
+describe source bytes this tree no longer holds) while accepting an older sibling, so this CLI runs
 that same predicate first and hands the per-campaign keep-set to the native
 pass. The patch audit afterwards reads, for every campaign, exactly the
 receipt whose detail was kept.
@@ -42,10 +41,6 @@ def audit_keep_set(root: Path) -> dict[str, str]:
         load_registered_campaigns,
     )
     from conductor.mutation_receipt_slim import receipt_files
-    from conductor.mutation_testing import (
-        _runner_components_sha256,
-        runner_component_root,
-    )
 
     # REPO_ROOT (derived from this package's location), not host_root(): the
     # receipts being compacted belong to the tree this code runs from.
@@ -61,15 +56,13 @@ def audit_keep_set(root: Path) -> dict[str, str]:
     _payload, campaigns, _unloadable = load_registered_campaigns(
         registry_path, repo_root=repo_root
     )
-    current = _runner_components_sha256()
-    package_root = runner_component_root()
     tree = _TreeHasher(repo_root)
     keep: dict[str, str] = {}
     for campaign in campaigns:
         accepted = [
             (name, payload)
             for name, payload in receipts.get(campaign.campaign_id, [])
-            if _receipt_rejection(payload, current, package_root, tree, campaign) is None
+            if _receipt_rejection(payload, tree, campaign) is None
         ]
         if not accepted:
             continue
@@ -85,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
         "--no-audit-keep-set",
         action="store_true",
         help="skip the patch-audit predicate and keep the newest passing-status "
-        "receipt per campaign (right only when no receipt was lineage-rejected)",
+        "receipt per campaign (right only when the audit rejects no receipt)",
     )
     args = parser.parse_args(argv)
     keep = None if args.no_audit_keep_set else audit_keep_set(args.directory)

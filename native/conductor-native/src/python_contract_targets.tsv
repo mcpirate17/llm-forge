@@ -154,6 +154,7 @@ src/conductor/testdata/mutation_testing/patches/pack_mode_first_order.patch	pyth
 native/conductor-native/src/mutation_manifest_load.rs	python_contracts_mutation_testing_core
 native/conductor-native/src/mutation_manifest.rs	python_contracts_mutation_testing_core
 native/conductor-native/src/mutation_receipt.rs	python_contracts_mutation_testing_evidence
+native/conductor-native/src/mutation_runner_version.rs	python_contracts_mutation_testing_evidence
 native/conductor-native/src/mutation_evidence.rs	python_contracts_mutation_testing_evidence
 native/conductor-native/src/mutation_receipt.rs	python_contracts_mutation_receipt_encoding
 native/conductor-native/src/mutation_evidence.rs	python_contracts_mutation_receipt_encoding
@@ -410,12 +411,6 @@ native/conductor-native/tests/python_contracts/support.rs	python_contracts_owner
 src/conductor/candidate_review/vulture_audit.py	python_contracts_vulture_audit
 src/conductor/changed_files_cli.py	python_contracts_vulture_audit
 native/conductor-native/tests/python_contracts/support.rs	python_contracts_vulture_audit
-src/conductor/mutation_testing.py	python_contracts_runner_lineage
-src/conductor/mutation_campaign_model.py	python_contracts_runner_lineage
-src/conductor/_native.py	python_contracts_runner_lineage
-native/conductor-native/src/mutation_receipt.rs	python_contracts_runner_lineage
-native/conductor-native/src/lib.rs	python_contracts_runner_lineage
-native/conductor-native/tests/python_contracts/support.rs	python_contracts_runner_lineage
 src/conductor/equivalence_gate.py	python_contracts_equivalence_gate
 src/conductor/_native.py	python_contracts_equivalence_gate
 native/slop-core/src/gate_report.rs	python_contracts_equivalence_gate

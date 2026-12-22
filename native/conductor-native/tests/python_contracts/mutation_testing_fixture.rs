@@ -222,6 +222,13 @@ pub fn pass_receipt(py: Python<'_>, case: &Case, campaign: &Bound<'_, PyAny>) ->
     let data = PyDict::new(py);
     data.set_item("schema_version", subject.getattr("RECEIPT_SCHEMA").unwrap())
         .unwrap();
+    data.set_item(
+        "runner_results_version",
+        module(py, "conductor._native")
+            .getattr("RUNNER_RESULTS_VERSION")
+            .unwrap(),
+    )
+    .unwrap();
     data.set_item("status", "PASS").unwrap();
     data.set_item("campaign_id", campaign.getattr("campaign_id").unwrap())
         .unwrap();

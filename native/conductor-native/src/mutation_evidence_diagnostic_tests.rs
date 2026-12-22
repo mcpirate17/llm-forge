@@ -1,32 +1,26 @@
 use super::*;
 
-fn diagnostic() -> Value {
-    json!({"runner":{"components":null,"error":"legacy identity unavailable","mutation_testing_sha256":null},"binding_sha256":{},"lineage":null})
+/// No pinned runner: the results version alone decides.
+fn unpinned() -> Value {
+    json!({"runner":null,"binding_sha256":{}})
 }
 fn request(runtime: Value) -> Value {
     json!({"candidate_paths":[],"campaigns":[],"runtime":runtime,"broken_campaigns":[],"malformed_receipts":[]})
 }
 #[test]
-fn diagnostic_shape_is_admitted_and_inconsistent_states_refuse() {
-    verify_captured(&request(diagnostic()), &[], |_, _, _| Ok(())).unwrap();
-    for (field, value) in [
-        ("error", json!(null)),
-        ("error", json!("  ")),
-        ("mutation_testing_sha256", json!("a".repeat(64))),
+fn unpinned_shape_is_admitted_and_inconsistent_states_refuse() {
+    verify_captured(&request(unpinned()), &[], |_, _, _| Ok(())).unwrap();
+    for runtime in [
+        json!({"runner":null,"binding_sha256":{"conductor/foo.py":"a".repeat(64)}}),
+        json!({"runner":null,"lineage":{}}),
+        json!({"runner":{"components":{},"mutation_testing_sha256":"a".repeat(64)}}),
+        json!({"runner":{"components":{"a.py":"bad"},"mutation_testing_sha256":"a".repeat(64)}}),
     ] {
-        let mut runtime = diagnostic();
-        runtime["runner"][field] = value;
         assert!(verify_captured(&request(runtime), &[], |_, _, _| Ok(())).is_err());
     }
-    let mut runtime = diagnostic();
-    runtime["binding_sha256"] = json!({"conductor/foo.py":"bad"});
-    assert!(verify_captured(&request(runtime), &[], |_, _, _| Ok(())).is_err());
-    let mut runtime = diagnostic();
-    runtime["lineage"] = json!({});
-    assert!(verify_captured(&request(runtime), &[], |_, _, _| Ok(())).is_err());
 }
 #[test]
-fn unavailable_identity_is_debt_for_real_legacy_generated_receipt() {
+fn a_real_older_receipt_is_not_rejected_for_its_runner() {
     let manifest =
         "campaigns/fix-mutation-attribution-rootdir_mutation_attribution_fest_20260921.json";
     let test = "src/conductor/test_mutation_attribution.py";
@@ -49,14 +43,11 @@ fn unavailable_identity_is_debt_for_real_legacy_generated_receipt() {
         path: "campaigns/receipts/original.json".into(),
         text: include_str!("../tests/fixtures/mutation_verifier/original-receipt.json").into(),
     };
-    let request = json!({"candidate_paths":[test],"campaigns":[contract],"runtime":diagnostic(),"broken_campaigns":[],"malformed_receipts":[]});
+    let request = json!({"candidate_paths":[test],"campaigns":[contract],"runtime":unpinned(),"broken_campaigns":[],"malformed_receipts":[]});
     let verdict = verify_captured(&request, &[receipt], |_, _, _| Ok(())).unwrap();
     assert_eq!(verdict.result["status"], "FAIL");
     assert!(verdict.result["evidence"].as_array().unwrap().is_empty());
-    assert!(verdict.attempts[0]
-        .errors
-        .to_string()
-        .contains("legacy identity unavailable"));
+    assert!(!verdict.attempts[0].errors.to_string().contains("runner"));
 }
 #[test]
 fn malformed_unrelated_receipt_is_counted() {
@@ -64,13 +55,15 @@ fn malformed_unrelated_receipt_is_counted() {
         path: "campaigns/receipts/bad.json".into(),
         text: "{".into(),
     };
-    let result = verify_captured(&request(diagnostic()), &[receipt], |_, _, _| Ok(())).unwrap();
+    let result = verify_captured(&request(unpinned()), &[receipt], |_, _, _| Ok(())).unwrap();
     assert_eq!(result.result["rejection_counts"]["decode_error"], 1);
 }
 
 #[test]
-fn partial_slim_native_receipt_remains_debt_without_legacy_identity() {
-    use crate::mutation_native_runner::{InstalledIdentity, RUNNER_KIND, RUNNER_SCHEMA};
+fn partial_slim_native_receipt_remains_debt() {
+    use crate::mutation_native_runner::{
+        InstalledIdentity, RunnerPolicy, RUNNER_KIND, RUNNER_SCHEMA,
+    };
     let manifest =
         "campaigns/fix-mutation-attribution-rootdir_mutation_attribution_fest_20260921.json";
     let test = "src/conductor/test_mutation_attribution.py";
@@ -100,18 +93,20 @@ fn partial_slim_native_receipt_remains_debt_without_legacy_identity() {
         path: "campaigns/receipts/partial.json".into(),
         text: payload.to_string(),
     };
-    let request = json!({"candidate_paths":[test],"campaigns":[contract],"runtime":diagnostic(),"broken_campaigns":[],"malformed_receipts":[]});
+    let request = json!({"candidate_paths":[test],"campaigns":[contract],"runtime":unpinned(),"broken_campaigns":[],"malformed_receipts":[]});
     let pin = InstalledIdentity {
         executable_sha256: "a".repeat(64),
         compiled_source_sha256: "b".repeat(64),
         compiled_git_commit: "c".repeat(40),
     };
-    let verdict =
-        verify_captured_native(&request, &[receipt], |_, _, _| Ok(()), None, Some(&pin)).unwrap();
+    let verdict = verify_captured_native(
+        &request,
+        &[receipt],
+        |_, _, _| Ok(()),
+        RunnerPolicy::Pinned(&pin),
+    )
+    .unwrap();
     assert_eq!(verdict.result["status"], "FAIL");
     assert!(!verdict.attempts[0].valid);
-    assert!(!verdict.attempts[0]
-        .errors
-        .to_string()
-        .contains("legacy identity unavailable"));
+    assert!(!verdict.attempts[0].errors.to_string().contains("runner"));
 }

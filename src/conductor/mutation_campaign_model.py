@@ -6,9 +6,11 @@ questions the framework asks before trusting evidence -- has the source moved
 (`source_drift`), and is there still a receipt the gate accepts (`receipt_drift`,
 which lives with the receipt validators in `mutation_testing`).
 
-Both halves are runner components: a change here invalidates receipts exactly as a
-change to the orchestrator does, which is why this path is named in
-`RUNNER_COMPONENT_PATHS` below.
+Receipts record the hashes of the files in `RUNNER_COMPONENT_PATHS` as provenance.
+Those hashes do not decide whether a receipt is accepted: the runner results version
+does (`native/conductor-native/src/mutation_runner_version.rs`). Raise that version
+when a change here alters how mutants are applied, how outcomes are decided, or what
+a receipt field means; any other edit leaves existing receipts valid.
 """
 
 from __future__ import annotations
@@ -62,9 +64,6 @@ RUNNER_COMPONENT_PATHS = (
     "conductor/mutation_testing_support.py",
     "conductor/mutation_value.py",
     "conductor/snapshot_worktree.py",
-    "tooling/native/conductor-native/src/mutation_evidence.rs",
-    "tooling/native/conductor-native/src/mutation_manifest.rs",
-    "tooling/native/conductor-native/src/mutation_receipt.rs",
 )
 
 
@@ -311,7 +310,7 @@ def runner_component_root() -> Path:
 
 
 def _runner_components_sha256() -> dict[str, str]:
-    """Bind every first-party module that can affect mutation execution."""
+    """Hash the runner modules a receipt records as its provenance."""
 
     root = runner_component_root()
     components: dict[str, str] = {}
@@ -323,36 +322,6 @@ def _runner_components_sha256() -> dict[str, str]:
             )
         components[relative] = _sha256(path)
     return components
-
-
-RUNNER_LINEAGE_PATH = "conductor/mutation_runner_lineage.json"
-
-
-def _lineage_accepts(recorded: object, package_root: Path) -> bool:
-    """Return whether a runner-component map is explicitly accepted.
-
-    ``package_root`` must be the directory a bare ``conductor/...`` runner-component
-    path resolves from -- ``runner_component_root()``'s return value -- not the git
-    root, so this agrees with ``_runner_components_sha256`` under a src layout.
-    """
-
-    try:
-        from conductor._native import mutation_runner_lineage_accepts_native
-
-        return bool(
-            mutation_runner_lineage_accepts_native(
-                json.dumps(
-                    {
-                        "package_root": str(package_root.resolve()),
-                        "recorded": recorded,
-                    },
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                )
-            )
-        )
-    except (ImportError, AttributeError, ValueError, TypeError):
-        return False
 
 
 def symbol_hashes(path: Path) -> dict[str, str]:

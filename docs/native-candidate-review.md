@@ -64,7 +64,7 @@ forge candidate review [--repo PATH] --kind index|commit|range
     [--equivalence-store PATH --equivalence-store-sha256 SHA256]
     [--equivalence-artifacts DIRECTORY]
 forge candidate runner-bundle --repo PATH --package-root ABSOLUTE_PATH
-    --output NEW_PATH [--lineage PATH]
+    --output NEW_PATH
     [--external-invariant-probe ELF_PATH] [--exclude-root DIRECTORY ...]
 ```
 
@@ -694,8 +694,9 @@ mutation receipt and value verification. Generate a manifest with
 installed package directory outside the source checkout, Git common directory,
 snapshot, and scratch roots. The output must be new and inside an existing
 owned mode-0700 parent. The manifest pins the exact shipped inventory:
-eleven compatibility components, five core/scope/engine bindings, and
-optional lineage and external-invariant probe files. Each file is bound by
+eight compatibility components, five core/scope/engine bindings, and an
+optional external-invariant probe file. A manifest generated before the lineage
+entry was removed no longer parses; generate a new one. Each file is bound by
 SHA-256; inputs are held and rechecked while the bundle is captured. The
 schema uses the CPython 3.12 symbol-hash protocol. Bundle inputs are bounded
 to 32 MiB total (with per-source and probe limits).
@@ -706,7 +707,6 @@ For example, after choosing the installed package and protected output parent:
 forge candidate runner-bundle --repo /path/to/source \
   --package-root /canonical/installed/package \
   --output /operator/private/bundle/runner.json \
-  --lineage /canonical/installed/package/lineage.json \
   --external-invariant-probe /canonical/installed/package/probe/conductor_native.so
 ```
 
