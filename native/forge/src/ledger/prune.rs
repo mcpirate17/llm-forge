@@ -5,10 +5,11 @@
 //! already archived from the same day is skipped); raw `turn_attribution`/`hook_rollup` day files are not
 //! worth keeping past the window they were computed to support (design's
 //! words) and are simply deleted. Dry-run is the default -- it lists every
-//! action it would take; nothing leaves the tree without `--apply`.
+//! action it would take. `auto_prune` deletes only the expired raw detail.
 
 use std::collections::HashSet;
 use std::fs;
+use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
@@ -30,12 +31,89 @@ pub struct PruneArgs {
     pub ledger_root: Option<PathBuf>,
 
     /// Days of daily files to keep (default 90, the design's window).
-    #[arg(long, default_value_t = 90)]
+    #[arg(long, default_value_t = DEFAULT_KEEP_DAYS)]
     pub keep_days: i64,
 
     /// Actually archive and delete. Without it, list what would happen.
     #[arg(long)]
     pub apply: bool,
+}
+
+const DEFAULT_KEEP_DAYS: i64 = 90;
+/// Most files one automatic run deletes, so a long backlog cannot stall a
+/// session's shutdown; the rest goes on later days.
+const AUTO_DELETE_LIMIT: usize = 200;
+
+/// The unasked form of `prune`, run when a session ends: deletes only the raw
+/// detail `--apply` deletes without archiving, at its default age. The rollups
+/// stay where the reports read them. Does nothing if it already ran today
+/// (UTC) or another session is running it.
+pub fn auto_prune(ledger_root: Option<PathBuf>) -> Result<()> {
+    let root = resolve_ledger_root(ledger_root)?;
+    if !root.is_dir() {
+        return Ok(());
+    }
+    let marker = root.join(".auto-prune");
+    let mut marker = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&marker)
+        .with_context(|| format!("opening {}", marker.display()))?;
+    match marker.try_lock() {
+        Ok(()) => {}
+        Err(fs::TryLockError::WouldBlock) => return Ok(()),
+        Err(fs::TryLockError::Error(err)) => return Err(err).context("locking the prune marker"),
+    }
+    let today = today_epoch_day();
+    let mut last_run = String::new();
+    marker.read_to_string(&mut last_run)?;
+    if last_run == today.to_string() {
+        return Ok(());
+    }
+    // Recorded before deleting: a failing run is reported once a day, not at
+    // every session end.
+    marker.set_len(0)?;
+    marker.rewind()?;
+    write!(marker, "{today}")?;
+    delete_expired_detail(&root, today)
+}
+
+/// Unlike `old_days`, passes over other names: a crashed writer leaves
+/// temporary files here, and they must not stop the clean-up for good.
+fn delete_expired_detail(root: &Path, today: i64) -> Result<()> {
+    let mut deleted = 0;
+    for table in DROPPED_TABLES {
+        let dir = root.join(table);
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(err) => return Err(err).with_context(|| format!("reading {}", dir.display())),
+        };
+        for entry in entries {
+            let path = entry?.path();
+            let expired = path
+                .file_name()
+                .and_then(|name| name.to_str()?.strip_suffix(".jsonl"))
+                .and_then(parse_day)
+                .is_some_and(|day| today - day > DEFAULT_KEEP_DAYS);
+            if !expired {
+                continue;
+            }
+            if deleted == AUTO_DELETE_LIMIT {
+                return Ok(());
+            }
+            match fs::remove_file(&path) {
+                // A manual prune may be running alongside.
+                Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(err).with_context(|| format!("deleting {}", path.display()));
+                }
+                _ => deleted += 1,
+            }
+        }
+    }
+    Ok(())
 }
 
 /// One day file's worth of planned retirement.
@@ -168,7 +246,6 @@ fn append_idempotent(target: &Path, day: &str, rows: &[String]) -> Result<()> {
         Err(err) => return Err(err).with_context(|| format!("reading {}", target.display())),
     };
     let existing: HashSet<&str> = existing.lines().collect();
-    use std::io::Write;
     let mut file = fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -395,5 +472,48 @@ mod tests {
         let archive = fs::read_to_string(root.join("archive/2026-01.jsonl")).unwrap();
         assert_eq!(archive.lines().count(), 2, "{archive}");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn auto_prune_deletes_only_expired_raw_detail_once_a_day() {
+        let root = tmp("auto");
+        let tables = ["turn_attribution", "hook_rollup", "session_rollup"];
+        for table in tables.into_iter().chain(["agent_rollup", "task_dispatch"]) {
+            day_file(&root, table, "2020-01-01", &["{}"]);
+            day_file(&root, table, "2999-01-01", &["{}"]);
+        }
+        let leftover = root.join("hook_rollup/2020-01-02.jsonl.tmp-1");
+        fs::write(&leftover, "").unwrap();
+        let old = |table: &str| root.join(table).join("2020-01-01.jsonl").exists();
+
+        auto_prune(Some(root.clone())).unwrap();
+        assert!(!old("turn_attribution") && !old("hook_rollup"));
+        assert!(old("session_rollup") && old("agent_rollup") && old("task_dispatch"));
+        assert!(root.join("hook_rollup/2999-01-01.jsonl").exists() && leftover.exists());
+        assert!(!root.join("archive").exists());
+
+        day_file(&root, "hook_rollup", "2020-01-01", &["{}"]);
+        auto_prune(Some(root.clone())).unwrap();
+        assert!(old("hook_rollup"), "a second run the same day did work");
+        fs::write(root.join(".auto-prune"), "1").unwrap();
+        let other = fs::File::open(root.join(".auto-prune")).unwrap();
+        other.lock().unwrap();
+        auto_prune(Some(root.clone())).unwrap();
+        assert!(
+            old("hook_rollup"),
+            "ran while another session held the lock"
+        );
+        drop(other);
+        auto_prune(Some(root.clone())).unwrap();
+        assert!(!old("hook_rollup"));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn auto_prune_leaves_a_missing_ledger_missing() {
+        let root = tmp("auto-missing");
+        fs::remove_dir(&root).unwrap();
+        auto_prune(Some(root.clone())).unwrap();
+        assert!(!root.exists());
     }
 }

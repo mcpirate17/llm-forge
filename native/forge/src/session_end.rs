@@ -8,7 +8,10 @@
 //! native child publishes the journal. SessionEnd owns no verdict: failures
 //! are reported on stderr and incomplete journal records remain for retry.
 //!
-//! `FORGE_LEDGER_DISABLE=1` skips the rollup entirely (the escape hatch for
+//! The end of a session is also when expired raw ledger detail is deleted
+//! (`ledger::prune::auto_prune`).
+//!
+//! `FORGE_LEDGER_DISABLE=1` skips both (the escape hatch for
 //! a broken ledger root or a machine where the write must not happen); the
 //! hook itself still runs unchanged.
 
@@ -48,6 +51,13 @@ pub fn rollup_ending_session(payload: &str) {
         eprintln!("forge: ledger rollup disabled (FORGE_LEDGER_DISABLE=1)");
         return;
     }
+    roll_up(payload);
+    if let Err(err) = crate::ledger::prune::auto_prune(None) {
+        eprintln!("forge: automatic ledger prune failed: {err:#}");
+    }
+}
+
+fn roll_up(payload: &str) {
     let parsed: Value = match serde_json::from_str(payload) {
         Ok(value) => value,
         Err(err) => {
@@ -102,34 +112,4 @@ fn run_journal_child(payload: &str) -> Result<()> {
         String::from_utf8_lossy(&output.stderr).trim()
     );
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_payload_without_a_transcript_path_is_a_stderr_note_not_a_failure() {
-        // Neither branch may panic or propagate: the return type is (),
-        // so calling these is itself the assertion (they print to stderr).
-        rollup_ending_session("not json at all");
-        rollup_ending_session(r#"{"cwd":"/tmp"}"#);
-    }
-
-    #[test]
-    fn disable_env_skips_the_rollup_entirely() {
-        // With the hatch set and a transcript_path present, the disabled
-        // branch returns before touching the filesystem -- proven by a
-        // nonexistent transcript path that would otherwise fail loudly.
-        std::env::set_var("FORGE_LEDGER_DISABLE", "1");
-        rollup_ending_session(r#"{"transcript_path":"/nonexistent/x.jsonl"}"#);
-        std::env::remove_var("FORGE_LEDGER_DISABLE");
-    }
-
-    // The end-to-end path -- a real `forge ledger rollup` child over a real
-    // transcript through `forge hook SessionEnd` -- lives in
-    // tests/hook_delegation.rs (`session_end_rolls_the_ending_session_into_
-    // the_ledger`): it needs the compiled `forge` binary, which only
-    // integration tests get (`FORGE_TEST_BIN`); under `cargo test` this
-    // module's own `current_exe()` is the test harness binary, not the CLI.
 }

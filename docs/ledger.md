@@ -394,7 +394,10 @@ archived from the same day is skipped; each row gains a `ledger_day` field).
 Raw `turn_attribution`/`hook_rollup` day files are not worth keeping past the window they were
 computed to support and are deleted without archiving. **Dry-run is the
 default**: it lists every archive and delete it would perform and touches
-nothing; `--apply` is the only way a file leaves the tree. Non-day filenames
+nothing; `--apply` is the only way this command removes a file.
+`forge hook SessionEnd` also deletes, at most once a day, the
+`turn_attribution`/`hook_rollup` day files older than 90 days; it never
+archives or deletes the other tables. Non-day filenames
 inside a table directory are a loud error, not a skip -- that directory is
 owned by the writer, and anything else means the layout assumption is wrong.
 
