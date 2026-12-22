@@ -59,7 +59,7 @@ impl Engine {
 }
 
 #[test]
-#[ignore = "requires external llama.cpp test-gbnf-validator (no model or GPU)"]
+#[ignore = "requires FORGE_GBNF_VALIDATOR, llama.cpp test-gbnf-validator (no model or GPU)"]
 fn factored_repetitions_match_independent_length_predicates() {
     let engine = Engine::new();
     for (minimum, maximum, lengths) in [
@@ -109,7 +109,7 @@ impl Drop for Engine {
 }
 
 #[test]
-#[ignore = "requires external llama.cpp test-gbnf-validator (no model or GPU)"]
+#[ignore = "requires FORGE_GBNF_VALIDATOR, llama.cpp test-gbnf-validator (no model or GPU)"]
 fn generated_grammars_accept_valid_calls_and_reject_structural_violations() {
     let engine = Engine::new();
     let properties = json!({"a":{"type":"string"},"b":{"type":"boolean"},

@@ -129,7 +129,7 @@ async fn real_forge_worker_mcp_report_matches_direct_cli_and_cleans_owned_resour
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires owned managed service, pinned real Forge and explicit runtime reads"]
+#[ignore = "requires owned managed service, FORGE_TEST_BIN and FORGE_TEST_REPORT_RUNTIME_READS"]
 async fn disabled_and_invalid_report_requests_do_not_launch_a_worker() {
     tokio::time::timeout(Duration::from_secs(90), async {
         for enabled in [false, true] {
@@ -183,7 +183,7 @@ async fn disabled_and_invalid_report_requests_do_not_launch_a_worker() {
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires pinned standalone synthetic worker + SHA256, owned service and explicit runtime reads"]
+#[ignore = "requires owned service, FORGE_TEST_BIN, FORGE_TEST_REPORT_WORKER and FORGE_TEST_REPORT_RUNTIME_READS"]
 async fn synthetic_worker_timeout_invalid_output_budget_and_read_confinement_are_distinct() {
     tokio::time::timeout(Duration::from_secs(90), async {
         for mode in ["hang", "invalid", "large", "denied", "nonzero"] {
@@ -227,7 +227,7 @@ async fn synthetic_worker_timeout_invalid_output_budget_and_read_confinement_are
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires pinned synthetic detached-worker fixture, owned service/cgroup and explicit runtime reads"]
+#[ignore = "requires owned service/cgroup, FORGE_TEST_BIN, FORGE_TEST_REPORT_WORKER and FORGE_TEST_REPORT_RUNTIME_READS"]
 async fn synthetic_report_cancellation_and_adapter_eof_clean_detached_tree_before_reuse() {
     tokio::time::timeout(Duration::from_secs(90), async {
     for disconnect in [false, true] {
@@ -273,7 +273,7 @@ async fn synthetic_report_cancellation_and_adapter_eof_clean_detached_tree_befor
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires pinned synthetic worker, owned service/cgroup and explicit runtime reads"]
+#[ignore = "requires owned service/cgroup, FORGE_TEST_BIN, FORGE_TEST_REPORT_WORKER and FORGE_TEST_REPORT_RUNTIME_READS"]
 async fn synthetic_early_halfclose_and_single_write_pipeline_clean_before_reuse() {
     tokio::time::timeout(Duration::from_secs(90), async {
         for pipeline in [false, true] {
@@ -315,7 +315,7 @@ async fn synthetic_early_halfclose_and_single_write_pipeline_clean_before_reuse(
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires pinned synthetic detached-worker fixture, owned service/cgroup and explicit runtime reads"]
+#[ignore = "requires owned service/cgroup, FORGE_TEST_BIN, FORGE_TEST_REPORT_WORKER and FORGE_TEST_REPORT_RUNTIME_READS"]
 async fn synthetic_active_report_halfclose_and_pipeline_clean_tree_before_reuse() {
     tokio::time::timeout(Duration::from_secs(90), async {
         for pipeline in [false, true] {
@@ -352,7 +352,7 @@ async fn synthetic_active_report_halfclose_and_pipeline_clean_tree_before_reuse(
 }
 
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires newly pinned synthetic detached-worker fixture, owned service/cgroup and explicit runtime reads"]
+#[ignore = "requires owned service/cgroup, newly pinned FORGE_TEST_BIN, FORGE_TEST_REPORT_WORKER and FORGE_TEST_REPORT_RUNTIME_READS"]
 async fn synthetic_daemon_shutdown_cleans_active_and_early_reports_before_manager_stop() {
     tokio::time::timeout(Duration::from_secs(90), async {
         for early in [false, true] {

@@ -23,8 +23,8 @@ landed commits through the `Agent:`/`Claude-Session:` trailers; `audit`
 ratchets five metrics over a trailing window against a tracked baseline. A
 native SessionEnd handler keeps the ledger current without anyone running
 make: when a session ends, its transcript is complete and will never change,
-so the hook rolls it up then (2 s bound, best-effort to stderr, escape hatch
-`FORGE_LEDGER_DISABLE=1`).
+so the hook rolls it up then (2 s bound, best-effort to stderr).
+`FORGE_LEDGER_DISABLE=1` turns off both that rollup and the daily prune.
 
 ## Tables
 
@@ -366,8 +366,8 @@ overrun. Every failure is one stderr line: SessionEnd owns no verdict, so a
 ledger problem never changes the hook's exit code. The telemetry directory
 (default `<ledger_root>/telemetry/context_telemetry/`, below) rides along
 when it exists, which is what populates `hook_rollup` and makes
-`median_hook_ms` computable. `FORGE_LEDGER_DISABLE=1` skips the rollup; the
-hook still runs its separate session-journal step.
+`median_hook_ms` computable. `FORGE_LEDGER_DISABLE=1` skips the rollup and the
+daily automatic prune; the hook still runs its separate session-journal step.
 
 ## Telemetry: `context_telemetry`
 

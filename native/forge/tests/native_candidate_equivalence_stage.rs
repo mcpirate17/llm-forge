@@ -416,7 +416,7 @@ fn real_review_publication_is_consumed_by_native_backlog() {
 }
 
 #[test]
-#[ignore = "requires the real equivalence guest prerequisites and a non-root operator so an owned mode-0500 output directory is unwritable"]
+#[ignore = "requires FORGE_TEST_BIN, FORGE_TEST_PYTHON, FORGE_TEST_SLOP_EXTENSION, FORGE_TEST_SLOP_SHA256 and a non-root operator so an owned mode-0500 output directory is unwritable"]
 fn real_review_publication_failure_retains_probe_and_names_medium_backlog_gap() {
     assert_ne!(
         unsafe { libc::geteuid() },

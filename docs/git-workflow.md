@@ -87,7 +87,7 @@ The full read-only report; it deletes nothing.
 forge land <branch> [--dry-run] [--config PATH]
 ```
 
-1. Takes an exclusive lock on `<clone_dir>.lock`; a second landing waits for it.
+1. Takes an exclusive lock on `<clone_dir>.lock`; a second landing waits for it. The lock and log names replace a dot suffix in the folder name: a clone at `site.io` gets `site.lock` and `site.logs`.
 2. Updates the persistent clone at `clone_dir` (unset: `$XDG_CACHE_HOME/llm-forge/land/<repo>`, else `~/.cache/...`), creating it on first use, then resetting, cleaning and fetching it. Ignored state such as `.venv` or `target/` is kept. The branch must already exist on `<remote>/<branch>` (push it first), and `user.name` and `user.email` must be set in the checkout you run from.
 3. Reads the target branch's own `.forge/land.toml`. Your checkout's copy (or `--config`) is used only when the target has none yet, so a branch cannot loosen its own gate.
 4. Rebases the branch onto the target. It refuses a conflict, an empty range, or a commit missing a key in `required_trailers`.

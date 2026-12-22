@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# Run the forge and forge-cli tests marked #[ignore]: one test program per delegated
+# systemd user scope. Called by `make test-sandbox`; see docs/local-checks.md.
+# A test whose ignore reason names a FORGE_* input that is not set is reported as not
+# run. Any such input already in the environment is used as given.
+set -euo pipefail
+self=$(realpath -- "${BASH_SOURCE[0]}")
+
+if [[ ${1:-} == --in-scope ]]; then # move aside so the scope's cgroup can be delegated
+    shift
+    group=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
+    mkdir "$group/supervisor" "$group/work"
+    echo $$ >"$group/supervisor/cgroup.procs"
+    for level in "$group" "$group/work"; do echo '+cpu +memory +pids' >"$level/cgroup.subtree_control"; done
+    FORGE_TEST_CGROUP_PARENT=$group/work exec "$@"
+fi
+
+if [[ ${1:-} == --program ]]; then
+    export CARGO_MANIFEST_DIR=$2
+    exe=$3 log=$out/$(basename "$3").log
+    cd "$2"
+    mapfile -t ignored < <("$exe" --ignored --list 2>/dev/null | sed -n 's/: test$//p')
+    ((${#ignored[@]})) || exit 0
+    run=() seen=0
+    # Without --ignored nothing runs; each line carries the test's ignore reason.
+    while IFS= read -r line; do
+        name=${line#test } reason=${line#* ... ignored, }
+        name=${name%% ... ignored*}
+        name=${name% - should panic}
+        missing=
+        seen=$((seen + 1))
+        for input in $(grep -o 'FORGE_[A-Z0-9_]*' <<<"$reason" || true); do
+            [[ $input == FORGE_TEST_CGROUP_PARENT || -n ${!input:-} ]] || missing+=" $input"
+        done
+        if [[ $reason =~ benchmark|'latency probe'|'cost observation'|'needs root'|'subprocess fixture' ]]; then
+            printf 'left out on purpose: %s\t%s\n' "$reason" "$name" >>"$log.skip"
+        elif [[ $missing ]]; then
+            printf 'missing%s\t%s\n' "$missing" "$name" >>"$log.skip"
+        else
+            run+=("$name")
+        fi
+    done < <("$exe" --exact "${ignored[@]}" | grep '^test .* \.\.\. ignored')
+    ((seen == ${#ignored[@]})) ||
+        { echo "$(basename "$exe"): ${#ignored[@]} ignored tests, but only $seen reasons read" >&2; exit 1; }
+    ((${#run[@]})) || exit 0
+    status=0
+    systemd-run --user --scope --quiet -p Delegate=yes -p MemoryMax=12G -p RuntimeMaxSec=900 \
+        -- "$self" --in-scope "$exe" --ignored --exact "${run[@]}" --test-threads=1 >"$log" 2>&1 || status=$?
+    ok=$(sed -n 's/^test \(.*\) \.\.\. ok$/\1/p' "$log" | sed 's/ - should panic$//')
+    # Output from a test's child can split an "ok" line, so trust a clean summary first.
+    ((status)) || ! grep -q "^test result: ok\. ${#run[@]} passed" "$log" || ok=$(printf '%s\n' "${run[@]}")
+    for name in "${run[@]}"; do
+        if grep -Fxq -- "$name" <<<"$ok"; then
+            echo "$name" >>"$log.pass"
+        else
+            echo "$name (exit $status, log $log)" >>"$log.fail"
+        fi
+    done
+    echo "ran $(basename "$exe"): ${#run[@]} tests, exit $status"
+    exit 0
+fi
+
+root=$(dirname -- "$(dirname -- "$self")")
+target=$(realpath -m -- "${1:?usage: test-sandbox <cargo target directory>}")
+: "${FORGE_INSTALL_ROOT:?run through make test-sandbox}"
+systemd-run --user --scope --quiet true || { echo "test-sandbox: needs a systemd user manager" >&2; exit 2; }
+export out=$target/test-sandbox CUDA_VISIBLE_DEVICES=
+rm -rf -- "$out"
+mkdir -p -- "$out"
+tmp=$(mktemp -d)
+trap 'rm -rf -- "$tmp"' EXIT
+umask 022 # Forge refuses supplied tools below group-writable folders
+cd "$root"
+cargo=(cargo +1.98.0)
+
+"${cargo[@]}" test --locked --jobs "${CARGO_BUILD_JOBS:-2}" -p forge -p forge-cli --target-dir "$target" \
+    --no-run --message-format=json-render-diagnostics >"$tmp/build.json"
+sed -n 's|.*"manifest_path":"\([^"]*\)/Cargo\.toml".*"test":true}.*"executable":"\([^"]*\)".*|\1\n\2|p' \
+    "$tmp/build.json" >"$tmp/programs"
+
+# Copy what the tests are given into the private folder, and pin it.
+pin() { export "$1=$2" "${3:-$1_SHA256}=$(sha256sum "$2" | cut -d' ' -f1)"; }
+cp -r -- "$FORGE_INSTALL_ROOT" "$tmp/install"
+export FORGE_INSTALL_ROOT=$tmp/install
+pin FORGE_TEST_BIN "$tmp/install/bin/forge"
+rustc +1.98.0 --edition=2021 -o "$tmp/task_worker" native/forge/tests/support/task_worker.rs
+rustc +1.98.0 --edition=2021 -o "$tmp/report_worker" native/forge/tests/support/test_report_worker_fixture.rs
+cp -- "$(sed -n 's|.*"name":"outbound_mcp_server".*"executable":"\([^"]*\)".*|\1|p' "$tmp/build.json")" "$tmp/mcp_server"
+export FORGE_TEST_TASK_WORKER=$tmp/task_worker
+pin FORGE_TEST_REPORT_WORKER "$tmp/report_worker"
+pin FORGE_TEST_MCP_SERVER "$tmp/mcp_server"
+export FORGE_TEST_REPORT_OBSERVATION=$tmp/report-observation.json
+export FORGE_TEST_OUTBOUND_REPORT=$tmp/outbound-report.json
+
+# variable, path: set the variable if the caller did not and the path exists
+find_input() { [[ -n ${!1:-} || ! -e $2 ]] || export "$1=$2"; }
+find_tool() { ! command -v "$2" >/dev/null || find_input "$1" "$(realpath -- "$(command -v "$2")")"; }
+sysroot=$(rustc +1.98.0 --print sysroot)
+host=$(rustc +1.98.0 -vV | sed -n 's/^host: //p')
+find_input FORGE_TEST_CARGO_BIN "$sysroot/bin"
+find_input FORGE_TEST_LLVM_COV "$sysroot/lib/rustlib/$host/bin/llvm-cov"
+find_input FORGE_TEST_LLVM_PROFDATA "$sysroot/lib/rustlib/$host/bin/llvm-profdata"
+find_tool FORGE_TEST_CPPCHECK cppcheck
+find_tool FORGE_TEST_CLANG_TIDY clang-tidy
+find_tool FORGE_TEST_CLANG_FORMAT clang-format
+! command -v clang >/dev/null || find_input FORGE_TEST_CLANG_RESOURCE_DIR "$(clang -print-resource-dir)"
+[[ $(ruff --version 2>/dev/null) != 'ruff 0.16.5' ]] || find_tool FORGE_TEST_RUFF ruff
+# Git may name a system attributes file that does not exist; the tests accept that.
+attributes=$(git var GIT_ATTR_SYSTEM)
+export FORGE_TEST_GIT_SYSTEM_ATTRIBUTES="${FORGE_TEST_GIT_SYSTEM_ATTRIBUTES:-$attributes}"
+
+reads='"/usr", "/etc/ld.so.cache"'
+if [[ ${SANDBOX_PYTHON:-} ]]; then
+    # Not resolved through symlinks: that would leave the virtual environment.
+    python=$(cd -- "$(dirname -- "$SANDBOX_PYTHON")" && pwd)/$(basename -- "$SANDBOX_PYTHON")
+    "$python" -c 'import pytest, coverage, torch, numpy, conductor_native, forge_test_record' ||
+        { echo "test-sandbox: $python lacks a module the tests import" >&2; exit 2; }
+    export FORGE_TEST_PYTHON=$python
+    find_input FORGE_TEST_PYTEST "$(dirname -- "$python")/pytest"
+    find_input FORGE_TEST_COVERAGE "$(dirname -- "$python")/coverage"
+    FORGE_TEST_TORCH_PIN=$("$python" -c 'import torch; print(torch.__version__)')
+    export FORGE_TEST_TORCH_PIN
+    etc=/etc/python$("$python" -c 'import sys; print("%d.%d" % sys.version_info[:2])')
+    find_input FORGE_TEST_PYTHON_READ_ONLY "$etc"
+    reads+=$("$python" -c 'import os, sys; print("".join(f", \"{os.path.realpath(p)}\"" for p in sys.argv[1:] + [sys.prefix, sys.base_prefix] if os.path.exists(p) and not os.path.realpath(p).startswith("/usr")))' "$etc")
+    if [[ -z ${FORGE_TEST_SLOP_EXTENSION:-} ]]; then
+        PYO3_PYTHON=$python "${cargo[@]}" build --release --locked --jobs "${CARGO_BUILD_JOBS:-2}" \
+            -p slop-core --features extension-module --target-dir "$target/test-sandbox-slop"
+        cp -- "$target/test-sandbox-slop/release/libslop_core.so" "$tmp/slop_core.abi3.so"
+        export FORGE_TEST_SLOP_EXTENSION=$tmp/slop_core.abi3.so
+    fi
+    pin FORGE_TEST_SLOP_EXTENSION "$FORGE_TEST_SLOP_EXTENSION" FORGE_TEST_SLOP_SHA256
+fi
+find_input FORGE_TEST_REPORT_RUNTIME_READS /usr && export FORGE_TEST_REPORT_RUNTIME_READS="[$reads]"
+for input in FORGE_TEST_{MULL,FEST,MUTATION}_CONFIG FORGE_TEST_INVARIANT_PROBE; do
+    digest=${input}_SHA256
+    [[ -z ${!input:-} || -n ${!digest:-} ]] || pin "$input" "${!input}"
+done
+
+broken=0 # xargs fails if any --program run did
+xargs -d '\n' -n 2 -P 3 "$self" --program <"$tmp/programs" || broken=1
+
+shopt -s nullglob
+passed=$(cat /dev/null "$out"/*.pass | wc -l)
+failed=$(cat /dev/null "$out"/*.fail | wc -l)
+skipped=$(cat /dev/null "$out"/*.skip | wc -l)
+if ((skipped)); then
+    echo "NOT RUN:"
+    cat "$out"/*.skip | sort | awk -F'\t' '$1 != last { print "  " $1; last = $1 } { print "    " $2 }'
+fi
+if ((failed)); then
+    echo "FAILED:"
+    cat "$out"/*.fail | sed 's/^/  /'
+fi
+echo "test-sandbox: $passed passed, $failed failed, $skipped not run; logs in $out"
+((broken == 0)) || echo "test-sandbox: a test program could not be processed" >&2
+((failed == 0 && broken == 0 && passed > 0))

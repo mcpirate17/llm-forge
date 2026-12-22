@@ -114,7 +114,7 @@ The same JSON object configures `code-index refresh`, `memory` and `cards`:
 
 - `endpoint` must be a literal loopback or private IP and port. The client talks to the Ollama embed API, never follows redirects or proxies, and never pulls or starts a model. Endpoint and model are never taken from model-generated tool arguments.
 - It checks the installed model inventory (digest, no remote-backend fields) before and after inference. A batch is at most 32 inputs, 16 KiB per input, 64 KiB total; responses must match in model, order, count and dimension.
-- `gpu_layers` defaults to 0. The space fingerprint (`model_sha256` in an index) covers the artifact digest, context, runner, threads and GPU layers; changing any of them makes a new space. Endpoint and deadline do not. Index and query must use the same space; a mismatch is refused (this is not attestation of the server).
+- `gpu_layers` defaults to 0. The space fingerprint (`model_sha256` in an index) covers the artifact digest, model name, dimension, context, runner, threads and GPU layers; changing any of them makes a new space. Endpoint and deadline do not. Index and query must use the same space; a mismatch is refused (this is not attestation of the server).
 - `memory` additionally requires `context_tokens=2048` and `gpu_layers` 0 or 99.
 
 ## Embedding broker: `forge embedding-broker`
@@ -199,7 +199,7 @@ forge notes tables --host . --json "design"
 - `index` rebuilds `notes_fts` and `note_tables` in one transaction and prints note and table counts. The database file must already exist as a regular, single-link file you own (at most 4 GiB); `index` does not create it or its parent directory. Failed rebuilds keep the old index. It refuses unexpected table schemas, custom triggers, symlinked paths and unsafe journal/WAL files.
 - Indexed: Markdown under the notes root and the host's `tasks/` (excluding `tasks/audit/`). If the `--vault` directory (default `~/Documents/CodexVault`) has a `research/` child, its `research/`, `dashboards/` and `runbooks/` trees are indexed too. Caps: 10,000 files, 2 MiB per note.
 - `search` quotes each term and matches them together. Default `--limit` 20 (1..1000); an empty query returns no hits. `--json` prints `{path, title, snippet}` objects.
-- `tables FILTER` matches note basenames with SQL `LIKE` (`%` and `_` are wildcards; empty lists all). `--json` fields: `note`, `table_idx`, `section_heading`, `n_cols`, `n_rows`, `headers`. Table bodies are not printed.
+- `tables FILTER` matches note basenames with SQL `LIKE` (`%` and `_` are wildcards; an empty filter matches every note). It returns at most `--limit` rows (default 20, range 1 to 1000). `--json` fields: `note`, `table_idx`, `section_heading`, `n_cols`, `n_rows`, `headers`. Table bodies are not printed.
 - Search and `tables` read an existing index. Rerun `index` after notes change.
 
 ### `forge cards`

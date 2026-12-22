@@ -472,7 +472,7 @@ fn assert_clean_result(h: &Harness, value: &Value) {
 }
 
 #[test]
-#[ignore = "requires explicitly delegated external Python and native guest"]
+#[ignore = "requires delegated cgroup, FORGE_TEST_BIN, FORGE_TEST_PYTHON, FORGE_TEST_SLOP_EXTENSION, FORGE_TEST_SLOP_SHA256"]
 fn committed_module_ignores_dirty_staged_untracked_and_ignored_host_inputs() {
     let _ = IGNORE;
     let h = Harness::new(WEAK_DRIVER, 90.0);
@@ -519,7 +519,7 @@ fn committed_module_ignores_dirty_staged_untracked_and_ignored_host_inputs() {
 }
 
 #[test]
-#[ignore = "requires explicitly delegated external Python and native guest"]
+#[ignore = "requires delegated cgroup, FORGE_TEST_BIN, FORGE_TEST_PYTHON, FORGE_TEST_SLOP_EXTENSION, FORGE_TEST_SLOP_SHA256"]
 fn nonblocking_committed_module_completes_without_enforcement_failure() {
     let h = Harness::new(DRIVER, 90.0);
     let mut owned = OwnedChild::spawn(&h, 120);
@@ -537,7 +537,7 @@ fn nonblocking_committed_module_completes_without_enforcement_failure() {
 }
 
 #[test]
-#[ignore = "requires explicitly delegated external Python and native guest"]
+#[ignore = "requires delegated cgroup, FORGE_TEST_BIN, FORGE_TEST_PYTHON, FORGE_TEST_SLOP_EXTENSION, FORGE_TEST_SLOP_SHA256"]
 fn inner_module_timeout_is_incomplete_and_owned_cleanup_completes() {
     let h = Harness::new(DRIVER, 0.001);
     let mut owned = OwnedChild::spawn(&h, 120);
@@ -587,12 +587,12 @@ fn interrupted_control(signal: bool) {
     }
 }
 #[test]
-#[ignore = "requires fresh owned delegated unit with 900-second backstop"]
+#[ignore = "requires fresh delegated unit with 900-second backstop, FORGE_TEST_BIN, FORGE_TEST_PYTHON, FORGE_TEST_SLOP_EXTENSION, FORGE_TEST_SLOP_SHA256"]
 fn stage_wall_timeout_kills_observed_detached_descendant() {
     interrupted_control(false);
 }
 #[test]
-#[ignore = "requires fresh owned delegated unit with 900-second backstop"]
+#[ignore = "requires fresh delegated unit with 900-second backstop, FORGE_TEST_BIN, FORGE_TEST_PYTHON, FORGE_TEST_SLOP_EXTENSION, FORGE_TEST_SLOP_SHA256"]
 fn sigterm_kills_observed_detached_descendant() {
     interrupted_control(true);
 }
@@ -795,7 +795,7 @@ fn assert_live_result(h: &Harness, value: &Value, index_hash: &str) {
 }
 
 #[test]
-#[ignore = "requires explicit real guest/interpreter pins and fresh delegated unit; sequential live control"]
+#[ignore = "requires fresh delegated unit, FORGE_TEST_BIN, FORGE_TEST_PYTHON, FORGE_TEST_SLOP_EXTENSION, FORGE_TEST_SLOP_SHA256; sequential live control"]
 fn live_gate_reads_ignored_extensionless_data_and_live_bytes_over_staged_and_committed_decoys() {
     let h = live_harness(LIVE_DRIVER, 90.0);
     let index = fs::read(h.repo.join(".git/index")).unwrap();
@@ -821,7 +821,7 @@ fn live_gate_reads_ignored_extensionless_data_and_live_bytes_over_staged_and_com
 }
 
 #[test]
-#[ignore = "requires explicit real guest/interpreter pins and fresh delegated unit; sequential live control"]
+#[ignore = "requires fresh delegated unit, FORGE_TEST_BIN, FORGE_TEST_PYTHON, FORGE_TEST_SLOP_EXTENSION, FORGE_TEST_SLOP_SHA256; sequential live control"]
 fn live_gate_refuses_post_readiness_selected_data_drift_before_publication() {
     let h = live_harness(LIVE_READY_DRIVER, 90.0);
     let mut child = OwnedChild::spawn_live(&h, 120);
@@ -848,7 +848,7 @@ fn live_gate_refuses_post_readiness_selected_data_drift_before_publication() {
 }
 
 #[test]
-#[ignore = "requires explicit real guest/interpreter pins and fresh delegated unit; sequential live boundary control"]
+#[ignore = "requires fresh delegated unit, FORGE_TEST_BIN, FORGE_TEST_PYTHON, FORGE_TEST_SLOP_EXTENSION, FORGE_TEST_SLOP_SHA256; sequential live boundary control"]
 fn live_gate_exposes_authorized_absolute_unselected_host_reads_outside_captured_identity() {
     let h = live_harness(LIVE_READY_DRIVER, 90.0);
     let index = fs::read(h.repo.join(".git/index")).unwrap();
@@ -923,12 +923,12 @@ fn live_interrupted_control(signal: bool) {
 }
 
 #[test]
-#[ignore = "requires fresh owned delegated unit with 900-second backstop; sequential live control"]
+#[ignore = "requires fresh delegated unit with 900-second backstop, FORGE_TEST_BIN, FORGE_TEST_PYTHON, FORGE_TEST_SLOP_EXTENSION, FORGE_TEST_SLOP_SHA256; sequential live control"]
 fn live_stage_wall_timeout_cleans_capture_candidate_stage_and_observed_detached_descendant() {
     live_interrupted_control(false);
 }
 #[test]
-#[ignore = "requires fresh owned delegated unit with 900-second backstop; sequential live control"]
+#[ignore = "requires fresh delegated unit with 900-second backstop, FORGE_TEST_BIN, FORGE_TEST_PYTHON, FORGE_TEST_SLOP_EXTENSION, FORGE_TEST_SLOP_SHA256; sequential live control"]
 fn live_sigterm_cleans_capture_candidate_stage_and_observed_detached_descendant() {
     live_interrupted_control(true);
 }

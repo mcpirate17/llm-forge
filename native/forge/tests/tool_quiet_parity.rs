@@ -2,6 +2,10 @@
 //! Historical outputs were captured before retiring the interpreted hooks.
 //! The native test consumes only `tests/fixtures/tool_quiet_{corpus,expected}.json`;
 //! it never launches an interpreter or regenerates expectations from the subject.
+//! Some expectations differ from the historical hooks on purpose: no case cuts a
+//! character in half, a Bash limit of 0 turns bounding off as it does for the other
+//! tools, and a trimmed Read keeps whole lines from its start and names the next one.
+//! Four Read and Grep cases have the shape Claude Code sends.
 
 use forge::tool_quiet;
 

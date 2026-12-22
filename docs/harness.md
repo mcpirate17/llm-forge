@@ -97,12 +97,12 @@ The table says what each guard does in `enforce` mode. With `FORGE_MODE=warn` a 
 
 ### PostToolUse: what each handler does
 
-PostToolUse never blocks a tool that already ran; errors are reported only.
+PostToolUse never blocks a tool that already ran; errors are reported only. These handlers need the full install: `--standalone` installs no PostToolUse hook, so nothing is trimmed.
 
 | Handler | Applies to | Effect |
 |---|---|---|
-| Bash output bound | Bash | Rewrites `stdout`/`stderr`/`output` over `BASH_QUIET_LIMIT_BYTES` (default 8000) to head, marker and tail; the full text is saved to `BASH_QUIET_SAVE_DIR` (default private state). |
-| Tool output bound | Read, Grep, `mcp__*` | Same rewrite over `TOOL_OUTPUT_QUIET_BYTES` (default 16000; 0 or less disables). Read gets a resume point instead of a spill file. |
+| Bash output bound | Bash | Trims each of `stdout`, `stderr` and `output` that is over `BASH_QUIET_LIMIT_BYTES` (default 8000; 0 turns it off). It keeps the first 60 and last 30 lines if they fit, otherwise half the limit from the start and a quarter from the end, with a marker between. The full text is saved to `BASH_QUIET_SAVE_DIR` (default private state) and the marker gives its path. |
+| Tool output bound | Read, Grep, `mcp__*` | Over `TOOL_OUTPUT_QUIET_BYTES` (default 16000; 0 turns it off). Grep and MCP results are trimmed and saved like Bash. A Read keeps whole lines from its start and names the next line to read (`Read(offset=N)`); it has no tail and no saved copy. |
 | Read budget | Read | Counts about 4 characters per token per session; each `READ_BUDGET_STEP_TOKENS` (default 30,000) adds one line pointing to graph tools. |
 | Edit audit | Edit, Write | Formats the file and adds advisory context for oversized files and functions, commented-out code and silent fallbacks. Skipped for native `code_*` edits. |
 | Graph refresh and journal | edit tools; Bash that rewrites the git tree | Queues a background graph refresh, mirrors memory edits into the note vault, logs for the journal, and records context telemetry. |

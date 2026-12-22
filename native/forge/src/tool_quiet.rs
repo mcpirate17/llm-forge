@@ -85,35 +85,49 @@ fn splitlines_keepends(data: &[u8]) -> Vec<&[u8]> {
     lines
 }
 
-/// Python's `data[-(k):]`: `k == 0` (from `-0`) or `k >= len` both mean "the
-/// whole slice", never empty -- there is no negative-index case in Rust's
-/// `usize` world, so this just names Python's own quirk explicitly.
-fn py_tail_slice(data: &[u8], k: usize) -> &[u8] {
-    if k == 0 || k >= data.len() {
-        data
-    } else {
-        &data[data.len() - k..]
-    }
+/// Bytes kept free for the elision marker when whole lines are kept.
+const MARKER_ROOM: usize = 512;
+
+fn is_char_start(byte: u8) -> bool {
+    byte & 0xC0 != 0x80
 }
 
-/// Mirrors `_bash_quiet.split_head_tail`: a line-count split first
-/// (`HEAD_LINES` + `TAIL_LINES` whole lines); a response of few but very long
-/// lines falls back to a byte split. Returns
-/// `(head, tail, elided_bytes, elided_lines)`.
+/// The first `len` bytes at most, never ending inside a UTF-8 character.
+fn head_bytes(data: &[u8], len: usize) -> &[u8] {
+    if len >= data.len() {
+        return data;
+    }
+    let end = (0..=len).rev().find(|&i| is_char_start(data[i]));
+    &data[..end.unwrap_or(0)]
+}
+
+/// The last `len` bytes at most, never starting inside a UTF-8 character.
+fn tail_bytes(data: &[u8], len: usize) -> &[u8] {
+    let from = data.len().saturating_sub(len);
+    let start = (from..data.len()).find(|&i| is_char_start(data[i]));
+    &data[start.unwrap_or(data.len())..]
+}
+
+/// Keeps the first `HEAD_LINES` and last `TAIL_LINES` whole lines when they
+/// fit in `limit_bytes` with room for the marker. Otherwise keeps half the
+/// limit from the start and a quarter from the end, cut between characters.
+/// Returns `(head, tail, elided_bytes, elided_lines)`; `elided_lines` is 0 for
+/// a byte cut.
 pub fn split_head_tail(data: &[u8], limit_bytes: usize) -> (Vec<u8>, Vec<u8>, usize, usize) {
     let lines = splitlines_keepends(data);
-    if lines.len() <= HEAD_LINES + TAIL_LINES {
-        let head_len = (limit_bytes / 2).min(data.len());
-        let head = &data[..head_len];
-        let tail = py_tail_slice(data, limit_bytes / 4);
-        let elided = data.len().saturating_sub(head.len() + tail.len());
-        return (head.to_vec(), tail.to_vec(), elided, 0);
+    if lines.len() > HEAD_LINES + TAIL_LINES {
+        let head = lines[..HEAD_LINES].concat();
+        let tail = lines[lines.len() - TAIL_LINES..].concat();
+        let kept = head.len() + tail.len();
+        if kept + MARKER_ROOM <= limit_bytes {
+            let elided_lines = lines.len() - HEAD_LINES - TAIL_LINES;
+            return (head, tail, data.len() - kept, elided_lines);
+        }
     }
-    let head: Vec<u8> = lines[..HEAD_LINES].concat();
-    let tail: Vec<u8> = lines[lines.len() - TAIL_LINES..].concat();
-    let elided_bytes = data.len().saturating_sub(head.len() + tail.len());
-    let elided_lines = lines.len() - HEAD_LINES - TAIL_LINES;
-    (head, tail, elided_bytes, elided_lines)
+    let head = head_bytes(data, limit_bytes / 2);
+    let tail = tail_bytes(&data[head.len()..], limit_bytes / 4);
+    let elided = data.len() - head.len() - tail.len();
+    (head.to_vec(), tail.to_vec(), elided, 0)
 }
 
 /// `f"{n:,}"`: thousands-grouped decimal, the only numeric format
@@ -233,12 +247,15 @@ fn utf8_lossy(bytes: Vec<u8>) -> String {
 
 /// `_bash_quiet.bound_response`: bounds a Bash tool response, a plain string
 /// or a dict with `stdout`/`stderr`/`output` text fields. `None` means
-/// nothing exceeded `limit_bytes` -- no rewrite.
+/// nothing exceeded `limit_bytes` -- no rewrite. A limit of 0 turns bounding off.
 pub fn bound_bash_response(
     response: &Value,
     limit_bytes: usize,
     cfg: &QuietConfig,
 ) -> Option<Value> {
+    if limit_bytes == 0 {
+        return None;
+    }
     match response {
         Value::String(s) => {
             let data = s.as_bytes();
@@ -278,23 +295,27 @@ fn bounded_with_spill(text: &str, cap: usize, cfg: &QuietConfig) -> String {
     utf8_lossy(bound(text.as_bytes(), cap, cfg))
 }
 
-/// `post_tool_quiet._bounded_read`: `file.content` bounded with a resume
-/// pointer instead of a spill -- the file is already on disk.
-fn bounded_read(content: &str, cap: usize) -> String {
+/// Bounds `file.content` of a Read that began at `start_line`: whole lines from
+/// the start, then where to resume. Nothing after the cut is kept, because Claude
+/// Code numbers the lines it is given in order. A first line longer than the limit
+/// is cut between characters.
+fn bounded_read(content: &str, cap: usize, start_line: usize) -> String {
     let data = content.as_bytes();
-    let (head, tail, elided, _) = split_head_tail(data, cap);
-    let cut = head.len();
-    let resume_line = head.iter().filter(|b| **b == b'\n').count() + 1;
-    let marker = format!(
-        "\n... [elided {} bytes at byte {} (line {}); read the rest with Read(offset={resume_line}, limit=...)] ...\n",
-        comma(elided),
-        comma(cut),
-        comma(resume_line),
-    );
-    let mut out = head;
-    out.extend_from_slice(marker.as_bytes());
-    out.extend_from_slice(&tail);
-    utf8_lossy(out)
+    let fits = head_bytes(data, cap.saturating_sub(MARKER_ROOM));
+    let whole_lines = fits.iter().rposition(|&b| b == b'\n').map(|i| &fits[..=i]);
+    let kept = whole_lines.unwrap_or(fits);
+    let next = start_line + kept.iter().filter(|&&b| b == b'\n').count();
+    let elided = comma(data.len() - kept.len());
+    let marker = match whole_lines {
+        Some(_) => format!(
+            "... [{elided} bytes from line {next} on not shown; continue with Read(offset={next})] ...\n"
+        ),
+        None => format!(
+            "\n... [{elided} bytes not shown: line {next} is longer than the limit; the next line is Read(offset={})] ...\n",
+            next + 1
+        ),
+    };
+    utf8_lossy([kept, marker.as_bytes()].concat())
 }
 
 /// Outcome of bounding a Read/Grep/MCP `tool_response`, mirroring
@@ -362,26 +383,32 @@ fn bound_tool_object(map: &Map<String, Value>, cap: usize, cfg: &QuietConfig) ->
             if content.len() <= cap {
                 return ToolOutcome::NoChange;
             }
+            let start_line = file_field.get("startLine").and_then(Value::as_u64);
+            let start_line = start_line.map_or(1, |n| n as usize);
             let mut new_file = file_field.clone();
             new_file.insert(
                 "content".to_string(),
-                Value::String(bounded_read(content, cap)),
+                Value::String(bounded_read(content, cap, start_line)),
             );
             let mut new_map = map.clone();
             new_map.insert("file".to_string(), Value::Object(new_file));
             return ToolOutcome::Updated(Value::Object(new_map));
         }
     }
-    if let Some(Value::String(text)) = map.get("text") {
-        if text.len() <= cap {
-            return ToolOutcome::NoChange;
+    // Grep answers with `content`, or with only `filenames` when it lists files.
+    for key in ["text", "content"] {
+        if let Some(Value::String(text)) = map.get(key) {
+            if text.len() <= cap {
+                return ToolOutcome::NoChange;
+            }
+            let mut new_map = map.clone();
+            let bounded = bounded_with_spill(text, cap, cfg);
+            new_map.insert(key.to_string(), Value::String(bounded));
+            return ToolOutcome::Updated(Value::Object(new_map));
         }
-        let mut new_map = map.clone();
-        new_map.insert(
-            "text".to_string(),
-            Value::String(bounded_with_spill(text, cap, cfg)),
-        );
-        return ToolOutcome::Updated(Value::Object(new_map));
+    }
+    if map.contains_key("filenames") {
+        return ToolOutcome::NoChange;
     }
     ToolOutcome::Unrecognized("dict")
 }
@@ -593,6 +620,47 @@ mod tests {
             .unwrap();
         assert!(content.contains("Read(offset="));
         assert!(std::fs::read_dir(dir.path()).unwrap().next().is_none());
+    }
+
+    #[test]
+    fn many_long_lines_stay_within_the_limit() {
+        let dir = tempdir();
+        let c = cfg(dir.path(), dir.path());
+        let data = format!("{}\n", "x".repeat(2_000)).repeat(100);
+        let out = bound(data.as_bytes(), 8000, &c);
+        assert!(out.len() <= 8000, "{} bytes", out.len());
+        let (head, tail, elided, _) = split_head_tail(data.as_bytes(), 8000);
+        assert_eq!((head.len(), tail.len()), (4000, 2000));
+        assert_eq!(elided, data.len() - 6000);
+    }
+
+    #[test]
+    fn many_short_lines_keep_whole_lines() {
+        let data: String = (0..5_000).map(|i| format!("line {i}\n")).collect();
+        let (head, tail, _, elided_lines) = split_head_tail(data.as_bytes(), 8000);
+        assert_eq!(elided_lines, 4_910);
+        assert!(head.ends_with(b"line 59\n"));
+        assert!(tail.starts_with(b"line 4970\n"));
+    }
+
+    #[test]
+    fn byte_cuts_fall_between_characters() {
+        for pad in 0..4 {
+            let data = format!("{}{}", "a".repeat(pad), "\u{1F600}".repeat(1_000));
+            for limit in 0..40 {
+                let (head, tail, elided, _) = split_head_tail(data.as_bytes(), limit);
+                assert!(
+                    std::str::from_utf8(&head).is_ok(),
+                    "pad {pad} limit {limit}"
+                );
+                assert!(
+                    std::str::from_utf8(&tail).is_ok(),
+                    "pad {pad} limit {limit}"
+                );
+                assert!(head.len() <= limit / 2 && tail.len() <= limit / 4);
+                assert_eq!(head.len() + tail.len() + elided, data.len());
+            }
+        }
     }
 
     #[test]

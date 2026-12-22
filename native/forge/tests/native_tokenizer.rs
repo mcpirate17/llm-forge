@@ -130,7 +130,7 @@ fn bounded_count_cache_handles_collision_eviction_without_cross_text_counts() {
 }
 
 #[test]
-#[ignore = "requires the separately downloaded pinned GPT-2 tokenizer artifact; no network in tests"]
+#[ignore = "requires FORGE_GPT2_TOKENIZER, the separately downloaded pinned GPT-2 artifact; no network in tests"]
 fn pinned_gpt2_artifact_matches_known_ids_and_roundtrips_unicode() {
     let path = std::env::var_os("FORGE_GPT2_TOKENIZER").expect("set FORGE_GPT2_TOKENIZER");
     let config = forge::tokenizer::Config {
