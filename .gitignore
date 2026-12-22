@@ -29,6 +29,14 @@ conductor/avo_runtime_state.json
 # Rebuilt with `make ci-history`
 ledger/ci_history/
 
+# One operator's own usage, written by `forge ledger budget audit --record`. A
+# project with a single operator can track its copy so the gate compares with it.
+ledger/cost_budget_baseline.json
+
+# Written by `forge hooks install`: names the binary by absolute path
+.claude/settings.json
+.claude/settings.pre-forge.bak.json
+
 # Reports the gate and `forge sweep` (.forge/sweep.toml) write in this checkout
 research/reports/
 .forge/reports/
