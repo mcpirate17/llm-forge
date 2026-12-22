@@ -52,7 +52,12 @@ impl Wire {
         let listener = UnixListener::bind(&socket).unwrap();
         let (input, reader) = tokio::io::duplex(16384);
         let (writer, output) = tokio::io::duplex(16384);
-        let adapter = tokio::spawn(super::serve(socket, BufReader::new(reader), writer));
+        let adapter = tokio::spawn(super::serve(
+            socket,
+            Listing::Compact,
+            BufReader::new(reader),
+            writer,
+        ));
         let (connection, _) = tokio::time::timeout(WAIT, listener.accept())
             .await
             .unwrap()

@@ -1,4 +1,4 @@
-use super::{policy::Policy, state, transport, Harness};
+use super::{mcp_schemas::Listing, policy::Policy, state, transport, Harness};
 use anyhow::{ensure, Context, Result};
 use clap::{Args, Subcommand};
 use serde_json::json;
@@ -23,6 +23,9 @@ enum Action {
         /// Require this canonical source root before exposing the tool catalog.
         #[arg(long)]
         source_root: Option<PathBuf>,
+        /// List every argument bound instead of the shorter default schemas.
+        #[arg(long)]
+        full_schemas: bool,
     },
     /// Start an owned, bounded native service using explicit operator policy.
     Start {
@@ -81,9 +84,17 @@ pub fn run(args: HarnessArgs) -> Result<u8> {
         Action::Stdio {
             socket,
             source_root,
-        } => runtime
-            .block_on(super::mcp::stdio(socket, source_root))
-            .map(|_| 0),
+            full_schemas,
+        } => {
+            let listing = if full_schemas {
+                Listing::Full
+            } else {
+                Listing::Compact
+            };
+            runtime
+                .block_on(super::mcp::stdio(socket, source_root, listing))
+                .map(|_| 0)
+        }
         Action::Start {
             policy,
             state_parent,

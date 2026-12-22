@@ -2,7 +2,7 @@
 //! Disconnecting the adapter leaves persistent sessions under their service owner.
 #[path = "harness_mcp_protocol.rs"]
 mod protocol;
-use super::transport;
+use super::{mcp_schemas::Listing, transport};
 use anyhow::{ensure, Context, Result};
 use protocol::{Action, Protocol};
 use serde_json::Value;
@@ -18,7 +18,12 @@ const MAX_REPLY: usize = 4 * 1024 * 1024;
 #[path = "harness_mcp_cancellation_tests.rs"]
 mod cancellation_tests;
 
-pub async fn serve<R, W>(socket: PathBuf, mut input: R, mut output: W) -> Result<()>
+pub async fn serve<R, W>(
+    socket: PathBuf,
+    listing: Listing,
+    mut input: R,
+    mut output: W,
+) -> Result<()>
 where
     R: AsyncBufRead + Unpin + Send + 'static,
     W: AsyncWrite + Unpin,
@@ -30,7 +35,7 @@ where
     .await
     .context("harness catalog deadline exceeded")??;
     ensure!(catalog["ok"] == true, "harness catalog failed: {catalog}");
-    let mut protocol = Protocol::new(catalog["result"].clone())?;
+    let mut protocol = Protocol::new(&catalog["result"], listing)?;
     let (send, mut receive) = mpsc::channel(4);
     let reader = tokio::spawn(async move {
         loop {
@@ -133,14 +138,14 @@ async fn write_reply(output: &mut (impl AsyncWrite + Unpin), value: &Value) -> R
     Ok(())
 }
 
-pub async fn stdio(socket: PathBuf, source_root: Option<PathBuf>) -> Result<()> {
+pub async fn stdio(socket: PathBuf, source_root: Option<PathBuf>, listing: Listing) -> Result<()> {
     if let Some(root) = source_root {
         let root = root.canonicalize().context("resolve bound source root")?;
         transport::verify_host(&socket, &root).await?;
     }
     let (input, _input_flags) = standard(libc::STDIN_FILENO)?;
     let (output, _output_flags) = standard(libc::STDOUT_FILENO)?;
-    serve(socket, BufReader::new(input), output).await
+    serve(socket, listing, BufReader::new(input), output).await
 }
 
 fn standard(

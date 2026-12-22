@@ -1,5 +1,6 @@
 //! MCP 2026-07-28 request metadata and legacy initialization share one catalog.
 //! Raw argument JSON survives framing; no Value roundtrip can erase duplicate keys.
+use crate::harness::mcp_schemas::{Advertised, Listing};
 use crate::tool_schema::ToolRegistry;
 use anyhow::{ensure, Context, Result};
 use serde::Deserialize;
@@ -63,17 +64,17 @@ pub enum Era {
 }
 
 pub struct Protocol {
-    catalog: Value,
+    advertised: Advertised,
     registry: ToolRegistry,
     initialized: Option<String>,
     ready: bool,
 }
 
 impl Protocol {
-    pub fn new(catalog: Value) -> Result<Self> {
-        let registry = ToolRegistry::from_json(&serde_json::to_string(&catalog)?)?;
+    pub fn new(catalog: &Value, listing: Listing) -> Result<Self> {
+        let registry = ToolRegistry::from_json(&serde_json::to_string(catalog)?)?;
         Ok(Self {
-            catalog,
+            advertised: Advertised::new(catalog, listing),
             registry,
             initialized: None,
             ready: false,
@@ -248,7 +249,7 @@ impl Protocol {
                         None,
                     ));
                 }
-                let mut result = self.catalog.clone();
+                let mut result = self.advertised.catalog.clone();
                 if matches!(era, Era::Modern) {
                     result["ttlMs"] = json!(0);
                     result["cacheScope"] = json!("private");
@@ -264,7 +265,7 @@ impl Protocol {
                 },
                 Err(error) => {
                     let unknown = params.name.as_ref().is_some_and(|name| {
-                        !self.catalog["tools"]
+                        !self.advertised.catalog["tools"]
                             .as_array()
                             .expect("compiled catalog")
                             .iter()
@@ -288,7 +289,13 @@ impl Protocol {
             "{{\"name\":{},\"arguments\":{arguments}}}",
             serde_json::to_string(name)?
         );
-        self.registry.validate_call(&call, false)?;
+        if let Err(error) = self.registry.validate_call(&call, false) {
+            let error = anyhow::Error::from(error);
+            return Err(match self.advertised.explain(name, &error) {
+                Some(limits) => anyhow::anyhow!("{error:#}; {limits}"),
+                None => error,
+            });
+        }
         let bytes = format!("{{\"method\":\"call\",\"call\":{call}}}").into_bytes();
         ensure!(
             bytes.len() <= super::transport::MAX_FRAME,
