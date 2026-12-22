@@ -183,7 +183,8 @@ fn untracked(source: &Source, index: &FileInput) -> Result<Vec<String>> {
         .include_untracked(true)
         .recurse_untracked_dirs(true)
         .include_ignored(false)
-        .update_index(false);
+        .update_index(false)
+        .no_refresh(true);
     let statuses = repo.statuses(Some(&mut options))?;
     ensure!(
         statuses.len() <= MAX_PATHS,
