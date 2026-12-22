@@ -385,7 +385,7 @@ async fn synthetic_daemon_shutdown_cleans_active_and_early_reports_before_manage
             assert!(status["python_test_report"]["launches"].as_u64().unwrap() <= 1);
             assert_eq!(status["python_test_report"]["calls"], 0);
             let state = service.state.clone();
-            service.shutdown_during_report(&status, &pids).await;
+            let _folder = service.shutdown_during_report(&status, &pids).await;
             // The control waits for cleanup after the raw shutdown request. An adapter
             // may report cancellation/transport failure, never a successful report.
             let reply = client.receive().await;
