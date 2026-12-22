@@ -14,15 +14,6 @@ use std::time::Duration;
 
 const MAX_REGISTRY_BYTES: u64 = 1_048_576;
 const MAX_CARD_BYTES: u64 = 65_536;
-const KNOWN_PORTS: [(&str, u16); 7] = [
-    ("codex-phase22", 7310),
-    ("glm-5.3", 7311),
-    ("fable-nmf6", 7312),
-    ("claude-opus-5", 7313),
-    ("antigravity", 7314),
-    ("fable-helm", 7315),
-    ("grok", 7316),
-];
 
 #[derive(Clone)]
 pub struct Record {
@@ -209,14 +200,9 @@ fn port_for(agents: &Map<String, Value>, name: &str, requested: Option<u16>) -> 
             "agent {name:?} already uses port {previous}; refusing requested port {requested:?}");
             previous
         } else {
-            requested
-                .or_else(|| {
-                    KNOWN_PORTS
-                        .iter()
-                        .find(|(identity, _)| *identity == name)
-                        .map(|(_, port)| *port)
-                })
-                .with_context(|| format!("unknown agent {name:?} requires --port"))?
+            requested.with_context(|| {
+                format!("agent {name:?} is not registered yet; choose its port with --port")
+            })?
         };
     ensure!(
         port != 0,

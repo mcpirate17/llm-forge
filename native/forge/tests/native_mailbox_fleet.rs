@@ -119,3 +119,38 @@ fn malformed_required_inputs_are_errors_and_missing_stores_are_never_created() {
     assert!(!corrupt.status.success() && corrupt.stdout.is_empty());
     assert!(String::from_utf8_lossy(&corrupt.stderr).contains("claim"));
 }
+
+#[test]
+fn an_unregistered_agent_must_choose_a_port_and_a_registered_one_keeps_it() {
+    let host = support::Host::new();
+    let registry = host.0.join(".agents/a2a/agents.json");
+    // `antigravity` once had a built-in port; no name has one now.
+    let refused = host.cli(&["mailbox", "init", "--name", "antigravity"]);
+    assert!(!refused.status.success());
+    let error = String::from_utf8_lossy(&refused.stderr).into_owned();
+    assert!(
+        error.contains("agent \"antigravity\" is not registered yet; choose its port with --port"),
+        "{error}"
+    );
+    if let Ok(bytes) = fs::read(&registry) {
+        let value: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(value["agents"], json!({}));
+    }
+    let port = |args: &[&str]| {
+        host.ok(args);
+        let value: Value = serde_json::from_slice(&fs::read(&registry).unwrap()).unwrap();
+        value["agents"]["antigravity"]["port"].clone()
+    };
+    assert_eq!(
+        port(&[
+            "mailbox",
+            "init",
+            "--name",
+            "antigravity",
+            "--port",
+            "45871"
+        ]),
+        45871
+    );
+    assert_eq!(port(&["mailbox", "init", "--name", "antigravity"]), 45871);
+}
