@@ -371,6 +371,10 @@ fn assert_gone_or_reused(pid: u32, expected: &str) {
         .expect("malformed process stat")
         .1
         .trim();
+    // A killed process stays listed as a zombie until its new parent collects it.
+    if fields.starts_with(['Z', 'X']) {
+        return;
+    }
     let start = fields
         .split_whitespace()
         .nth(19)

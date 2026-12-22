@@ -11,7 +11,14 @@ if [[ ${1:-} == --in-scope ]]; then # move aside so the scope's cgroup can be de
     group=/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup)
     mkdir "$group/supervisor" "$group/work"
     echo $$ >"$group/supervisor/cgroup.procs"
-    for level in "$group" "$group/work"; do echo '+cpu +memory +pids' >"$level/cgroup.subtree_control"; done
+    # The kernel reports "busy" until a process that just exited has fully left the group.
+    for level in "$group" "$group/work"; do
+        tries=0
+        until echo '+cpu +memory +pids' 2>/dev/null >"$level/cgroup.subtree_control"; do
+            ((++tries < 100)) || { echo "test-sandbox: cannot delegate $level" >&2; exit 1; }
+            sleep 0.05
+        done
+    done
     FORGE_TEST_CGROUP_PARENT=$group/work exec "$@"
 fi
 
