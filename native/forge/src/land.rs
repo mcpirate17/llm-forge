@@ -304,7 +304,7 @@ mod clone_dir_tests {
         for (url, repo) in [
             ("git@github.com:tim/LLM.git", "LLM"),
             ("https://github.com/tim/llm-forge.git/", "llm-forge"),
-            ("/home/tim/Projects/LLM", "LLM"),
+            ("/home/dev/Projects/LLM", "LLM"),
         ] {
             assert_eq!(
                 default_under_cache(cache, "land", url).unwrap(),

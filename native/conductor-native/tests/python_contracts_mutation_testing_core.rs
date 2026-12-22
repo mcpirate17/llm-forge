@@ -609,7 +609,7 @@ fn test_pin_interpreter_resolves_bare_python_to_the_runner_interpreter() {
                 .unwrap();
             equal(&resolved.get_item(0).unwrap(), &runner);
         }
-        let absolute = "/home/tim/venvs/llm/bin/python";
+        let absolute = "/home/dev/venvs/llm/bin/python";
         let resolved = pin
             .call1((PyList::new(py, [absolute, "-m", "pytest"]).unwrap(),))
             .unwrap();

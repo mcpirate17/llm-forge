@@ -8,7 +8,7 @@ exports exactly the paths a run imports out of the object database with
 deleting the directory is the whole cleanup story.
 
 Not for building commits: those belong on a branch in the shared checkout under
-a narrow claim (``KB-GOV-01``). Take a real worktree only when a *different
+a narrow claim. Take a real worktree only when a *different
 commit* must be checked out at the same time.
 """
 

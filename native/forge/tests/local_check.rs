@@ -127,6 +127,25 @@ fn native_check_keeps_default_cargo_caches_independent() {
 }
 
 #[test]
+fn check_removes_all_but_the_newest_attempts_and_still_verifies() {
+    let root = fixture("echo checked", 2);
+    let base = root.join(".git/forge-checks");
+    for started in 1..=7 {
+        fs::create_dir_all(base.join(format!("run-{started}-1"))).unwrap();
+    }
+    assert!(forge(&root, &["check", "--all"]).status.success());
+    let mut stale: Vec<_> = fs::read_dir(&base)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.ends_with("-1") && name.len() == "run-1-1".len())
+        .collect();
+    stale.sort();
+    assert_eq!(stale, ["run-4-1", "run-5-1", "run-6-1", "run-7-1"]);
+    assert!(forge(&root, &["verify", "--require-all"]).status.success());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn full_pass_is_bound_to_head_and_log_bytes() {
     let root = fixture("echo checked", 2);
     fs::create_dir_all(root.join("research")).unwrap();

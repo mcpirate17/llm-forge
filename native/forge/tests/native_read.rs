@@ -113,13 +113,16 @@ fn read_denial_preserves_the_exact_message_and_telemetry_without_an_interpreter(
     let path = project.file("large.py", "abcdefghij\n".repeat(400));
     let output = project.native(&read(&path), false);
     assert_eq!(output["hookSpecificOutput"]["permissionDecision"], "deny");
-    assert_eq!(reason(&output), concat!(
-        "PRE-READ DENIED: large.py is 400 lines (~1,100 tokens); whole-file ",
-        "Read of a code file >= 400 lines is not allowed (KB-OPS-CTX-01). ",
-        "Use mcp__code-review-graph__ast_context_tool(file_path=..., symbol=<name>) for signatures+callers, ",
-        "symbol_source_tool for one definition, query_graph(file_summary) for the node ",
-        "list, or Read with offset/limit for the slice you will edit."
-    ));
+    assert_eq!(
+        reason(&output),
+        concat!(
+            "PRE-READ DENIED: large.py is 400 lines (~1,100 tokens); whole-file ",
+            "Read of a code file >= 400 lines is not allowed. ",
+            "Run `forge code context <path>` for signatures, `forge code inspect ",
+            "--symbol <name> <path>` to locate one definition, or ",
+            "Read with offset/limit for the slice you will edit."
+        )
+    );
     let rows: Vec<Value> = fs::read_to_string(project.0.join("telemetry.jsonl"))
         .unwrap()
         .lines()
@@ -141,7 +144,7 @@ fn newline_boundary_and_binary_bytes_match_the_guard_contract() {
     fs::write(&path, bytes).unwrap();
     let output = pre_read::hook_output(&read(&path)).unwrap();
     assert!(reason(&output).contains("400 lines (~17,600 tokens)"));
-    assert!(reason(&output).contains("file_path=..., no symbol)"));
+    assert!(reason(&output).contains("`forge code context <path>` for signatures"));
 }
 
 #[test]

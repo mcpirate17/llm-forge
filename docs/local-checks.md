@@ -50,7 +50,7 @@ Use your own target directory in that path if you set `CARGO_TARGET_DIR`. Opt-in
 
 ## Receipts and `forge verify`
 
-Each run writes `forge-checks/run-<nanoseconds>-<pid>/` in the common Git directory (`.git/` in a plain clone): `receipt.json`, one log per step, `changed.txt`, `changed-python.txt` and `build-resources.json`. The `latest` pointer moves there before any step runs, so a failed or interrupted run becomes the latest. Nothing prunes old run directories; delete them yourself.
+Each run writes `forge-checks/run-<nanoseconds>-<pid>/` in the common Git directory (`.git/` in a plain clone): `receipt.json`, one log per step, `changed.txt`, `changed-python.txt` and `build-resources.json`. The `latest` pointer moves there before any step runs, so a failed or interrupted run becomes the latest. Each check keeps the five newest run directories, its own included, and removes older ones.
 
 A schema-2 receipt records per step the wall time, child CPU time, peak process RSS and retained and discarded log bytes. Each log keeps at most 16 MiB; a failure prints the log's last 20 lines. `build-resources.json` notes the requested and selected worker counts; it approves nothing. For measured numbers see [performance.md](performance.md).
 

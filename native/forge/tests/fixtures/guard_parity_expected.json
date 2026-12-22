@@ -72,7 +72,7 @@
     "write_targets": []
   },
   {
-    "command": "rm -rf /home/tim/stuff",
+    "command": "rm -rf /home/dev/stuff",
     "blocked": true,
     "reason": "BLOCKED: Dangerous recursive delete target.",
     "write_targets": []

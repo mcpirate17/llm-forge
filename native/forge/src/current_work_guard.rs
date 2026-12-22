@@ -16,7 +16,7 @@ pub const MUTATION_HINT: &str =
 exercise them -- never the whole repo. `make mutation-plan`, then \
 `make mutation-generate`, then `make mutation-engine-run`. Automatic \
 engines only; hand-authored mutants, manifests, survivor baselines and \
-receipts are forbidden (KB-MUT-02). A changed test with no current \
+receipts are forbidden. A changed test with no current \
 receipt is debt to record in the PR body, not a reason to hold the branch.";
 
 const DENY_HINT: &str = "Use `forge cards search ...` and \

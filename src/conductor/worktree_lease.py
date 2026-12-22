@@ -1,6 +1,6 @@
 """Leases for disposable worktrees, so an abandoned one has a name and a deadline.
 
-Worktrees are scratch (`KB-GOV-01`), but they are also anonymous. `git worktree
+Worktrees are scratch, but they are also anonymous. `git worktree
 list` reports that a directory exists; it never reports who created it, what for,
 or when it should have been gone. On 2026-09-06/07 six trees accumulated on this
 machine -- one of them holding 59 unstaged paths behind a tip identical to its
@@ -35,7 +35,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-LEASE_FILENAME = ".worktree-lease.json"  # Per-worktree state; gitignored. See .gitignore and KB-GOV-07.
+LEASE_FILENAME = ".worktree-lease.json"  # Per-worktree state; gitignored.
 DEFAULT_HOURS = 8.0
 MAX_HOURS = 168.0
 SCHEMA = "worktree-lease.v1"

@@ -20,7 +20,7 @@ class, with the integration branch frozen behind the gate the whole time:
 | 6 | Baselines behind the tree: jscpd 293 pairs in baseline vs 602 in tree |
 
 PRs #43–#53 cycled through these. #48 had to be admin-merged through a temporary
-ruleset bypass. #53 needed eight rounds. On 2026-08-29 Tim removed the required check
+ruleset bypass. #53 needed eight rounds. On 2026-08-29 the owner removed the required check
 and disabled Governance CI.
 
 None of those failure classes were *wrong*. Every one was a real defect. The mistake
@@ -106,7 +106,7 @@ the disabling is *visible*, not that it is reversed.
 ## Current state, 2026-08-29
 
 No check is required on either ruleset, and `Governance CI` is disabled. Both are
-Tim's decisions and this policy does not reverse them. The rollout ledger starts
+The owner's decisions and this policy does not reverse them. The rollout ledger starts
 empty: whenever a check is re-introduced, it starts advisory and needs its 5 green
 merged PRs like anything else — `candidate-review`'s history before the reset does
 not count, because it was never green as an advisory check.

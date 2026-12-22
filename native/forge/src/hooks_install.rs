@@ -1059,13 +1059,13 @@ mod tests {
     #[test]
     fn parse_hook_command_accepts_the_hand_install_and_bare_forms() {
         let hand = parse_hook_command(
-            "FORGE_MODE=warn FORGE_HOOK_STANDALONE=1 /home/tim/.cargo/bin/forge hook PreToolUse",
+            "FORGE_MODE=warn FORGE_HOOK_STANDALONE=1 /home/dev/.cargo/bin/forge hook PreToolUse",
         )
         .unwrap();
         assert_eq!(hand.event, "PreToolUse");
         assert_eq!(hand.mode, "warn");
         assert!(hand.standalone);
-        assert_eq!(hand.binary, "/home/tim/.cargo/bin/forge");
+        assert_eq!(hand.binary, "/home/dev/.cargo/bin/forge");
         let bare = parse_hook_command("forge hook SubagentStop").unwrap();
         assert_eq!(bare.mode, "enforce", "hand installs omitted FORGE_MODE");
         assert!(!bare.standalone);

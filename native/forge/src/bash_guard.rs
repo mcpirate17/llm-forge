@@ -375,7 +375,7 @@ mod tests {
     #[test]
     fn blocks_recursive_rm_of_dangerous_targets_only() {
         assert!(blocked("rm -rf /"));
-        assert!(blocked("rm -rf /home/tim/stuff"));
+        assert!(blocked("rm -rf /home/dev/stuff"));
         assert!(blocked("rm -rf ~/important"));
         assert!(blocked("rm -r ../sibling"));
         assert!(!blocked("rm -rf ./build"));
