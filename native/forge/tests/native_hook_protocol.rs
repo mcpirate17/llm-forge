@@ -1,6 +1,9 @@
+#[path = "support/json_output.rs"]
+mod json_output;
 #[allow(dead_code)]
 mod support;
-use serde_json::{json, Value};
+use json_output::parsed as value;
+use serde_json::json;
 use std::fs;
 use std::io::Write;
 use std::process::{Output, Stdio};
@@ -50,15 +53,6 @@ fn call(
     }
     child.wait_with_output().unwrap()
 }
-fn value(output: Output) -> Value {
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&output.stdout).unwrap()
-}
-
 #[test]
 fn native_mcp_post_edit_refreshes_only_applied_successes_and_does_not_reformat() {
     let host = support::Host::new();

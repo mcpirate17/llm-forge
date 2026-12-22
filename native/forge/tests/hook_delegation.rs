@@ -1,6 +1,9 @@
 //! Native dispatch regression coverage after removal of interpreter delegation.
+#[path = "support/json_output.rs"]
+mod json_output;
 #[allow(dead_code)]
 mod support;
+use json_output::parsed as value;
 use serde_json::{json, Value};
 use std::fs;
 use std::io::Write;
@@ -60,14 +63,6 @@ fn call_with_runtime(
         assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
     }
     child.wait_with_output().unwrap()
-}
-fn value(output: Output) -> Value {
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&output.stdout).unwrap()
 }
 fn decision(value: &Value) -> &str {
     value["hookSpecificOutput"]["permissionDecision"]

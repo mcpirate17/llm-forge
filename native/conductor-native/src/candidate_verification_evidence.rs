@@ -1,6 +1,7 @@
 //! Fail-closed mutation-evidence row decisions and value-admission planning.
 
 use super::finding;
+use super::selection::strings;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use unicode_general_category::{get_general_category, GeneralCategory};
@@ -232,16 +233,6 @@ pub(super) fn admission_plan(request: &Value) -> Result<Value, String> {
         steps.push(json!({"task": {"path": path, "nodeids": nodeids, "receipt": receipt, "evidence": row}}));
     }
     Ok(json!({"prefix_findings": prefix, "steps": steps}))
-}
-
-fn strings(value: &Value) -> Vec<String> {
-    value
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .map(str::to_owned)
-        .collect()
 }
 
 pub(super) fn admission_findings(request: &Value) -> Result<Value, String> {

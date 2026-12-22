@@ -2,22 +2,15 @@
 #[path = "support/candidate_policy_fixture.rs"]
 #[allow(dead_code)]
 mod candidate_policy_fixture;
+#[path = "support/json_output.rs"]
+mod json_output;
 #[allow(dead_code)]
 mod support;
 use candidate_policy_fixture::{policy, Fixture};
-use serde_json::Value;
+use json_output::parsed as value;
 use sha2::{Digest, Sha256};
-use std::process::{Command, Output};
+use std::process::Command;
 use support::forge_binary;
-
-fn value(output: Output) -> Value {
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&output.stdout).unwrap()
-}
 
 #[test]
 fn plan_uses_staged_policy_and_objects_preserves_order_and_never_runs_checks() {

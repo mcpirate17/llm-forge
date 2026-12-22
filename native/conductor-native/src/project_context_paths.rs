@@ -1,5 +1,6 @@
 //! Path and Git-topology decisions for read-only project resolution.
 
+use super::identity::argument;
 use super::{NativeError, NativeResult};
 use serde_json::{json, Value};
 use std::ffi::{OsStr, OsString};
@@ -7,16 +8,6 @@ use std::fs;
 use std::io::ErrorKind;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
-
-fn argument<'a>(payload: &'a Value, name: &str) -> NativeResult<&'a str> {
-    payload[name].as_str().ok_or_else(|| {
-        NativeError::new(
-            "INVALID_ARGUMENT",
-            None,
-            format!("missing {name} in native project context"),
-        )
-    })
-}
 
 fn hex_nibble(byte: u8) -> Option<u8> {
     match byte {

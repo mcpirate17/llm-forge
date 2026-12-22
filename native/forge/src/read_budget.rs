@@ -26,11 +26,9 @@ const MAX_COUNTED_CHARS: usize = 4_000_000;
 pub const ADVICE: &str = "Prefer `forge code context` / `forge code inspect`, \
      Read with offset+limit, or delegate bulk reading to a subagent.";
 
-/// `crg_gate._state_dir`: the gate's state directory. Unlike `crg_gate.rs`'s
-/// read-only port of the same helper, the mkdir is load-bearing here --
-/// `tally` writes the ledger into the directory Python's `_state_dir` always
-/// creates (0o700, `parents=True`), so this port creates it too before
-/// returning, exactly as Python does for every caller.
+/// `crg_gate._state_dir`: the gate's state directory, shared with `crg_gate`.
+/// This function only resolves the path; `tally` creates the directory (0o700,
+/// parents included), as Python's `_state_dir` does.
 pub(crate) fn default_gate_state_dir() -> PathBuf {
     if let Ok(raw) = std::env::var("CRG_GATE_STATE_DIR") {
         let trimmed = raw.trim();

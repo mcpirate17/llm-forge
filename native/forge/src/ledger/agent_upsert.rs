@@ -20,6 +20,7 @@
 //! sweep for the same dispatch therefore supersedes this live row instead of
 //! sitting beside it as a second one; the two identities never diverge.
 
+use super::rollup::ts_range;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
@@ -187,22 +188,6 @@ fn resolve_mode() -> &'static str {
         Some("warn") => "warn",
         _ => "enforce",
     }
-}
-
-fn ts_range(summary: &super::schema::TranscriptSummary) -> (Option<String>, Option<String>) {
-    let mut first: Option<&str> = None;
-    let mut last: Option<&str> = None;
-    for turn in &summary.turns {
-        if let Some(ts) = turn.timestamp.as_deref() {
-            if first.is_none_or(|f| ts < f) {
-                first = Some(ts);
-            }
-            if last.is_none_or(|l| ts > l) {
-                last = Some(ts);
-            }
-        }
-    }
-    (first.map(str::to_string), last.map(str::to_string))
 }
 
 #[cfg(test)]

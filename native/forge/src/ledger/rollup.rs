@@ -843,7 +843,9 @@ fn task_dispatch_row(
 /// Min/max timestamp over a summary's turns (a subagent file is one session,
 /// so file-wide IS session-wide for the summaries joined into
 /// `task_dispatch`), `(None, None)` when no turn carried a timestamp.
-fn ts_range(summary: &super::schema::TranscriptSummary) -> (Option<String>, Option<String>) {
+pub(super) fn ts_range(
+    summary: &super::schema::TranscriptSummary,
+) -> (Option<String>, Option<String>) {
     let mut first: Option<&str> = None;
     let mut last: Option<&str> = None;
     for turn in &summary.turns {

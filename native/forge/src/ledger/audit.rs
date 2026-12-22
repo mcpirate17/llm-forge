@@ -43,6 +43,7 @@
 //! happened at all), and that is not the same failure as a misconfigured
 //! root.
 
+use super::rollup::today_utc_date;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -595,16 +596,6 @@ fn days_from_ymd(date: &str) -> i64 {
     let parts: Vec<i64> = date.split('-').filter_map(|p| p.parse().ok()).collect();
     let (y, m, d) = (parts[0], parts[1], parts[2]);
     days_from_civil(y, m as u32, d as u32)
-}
-
-fn today_utc_date() -> String {
-    let days = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64
-        / 86_400;
-    let (y, m, d) = civil_from_days(days);
-    format!("{y:04}-{m:02}-{d:02}")
 }
 
 fn now_iso8601_utc() -> String {

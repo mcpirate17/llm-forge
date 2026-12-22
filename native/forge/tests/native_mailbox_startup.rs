@@ -1,6 +1,9 @@
 //! All endpoints and messages here belong to disposable local fixtures.
+#[path = "support/json_output.rs"]
+mod json_output;
 #[allow(dead_code)]
 mod support;
+use json_output::parsed;
 use serde_json::Value;
 use std::fs;
 use std::net::{TcpListener, TcpStream};
@@ -61,14 +64,6 @@ fn start(host: &support::Host, name: &str, lifetime: u64) -> Output {
         .arg(lifetime.to_string())
         .output()
         .unwrap()
-}
-fn parsed(output: Output) -> Value {
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&output.stdout).unwrap()
 }
 fn port() -> u16 {
     TcpListener::bind("127.0.0.1:0")

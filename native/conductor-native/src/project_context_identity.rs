@@ -5,7 +5,7 @@ use super::{NativeError, NativeResult};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-fn argument<'a>(payload: &'a Value, name: &str) -> NativeResult<&'a str> {
+pub(super) fn argument<'a>(payload: &'a Value, name: &str) -> NativeResult<&'a str> {
     payload[name].as_str().ok_or_else(|| {
         NativeError::new(
             "INVALID_ARGUMENT",

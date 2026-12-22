@@ -240,7 +240,7 @@ fn python_repr(value: &Value) -> String {
     }
 }
 
-fn split_python_lines(text: &str) -> Vec<&str> {
+pub(crate) fn split_python_lines(text: &str) -> Vec<&str> {
     let mut lines = Vec::new();
     let mut start = 0;
     let mut chars = text.char_indices().peekable();

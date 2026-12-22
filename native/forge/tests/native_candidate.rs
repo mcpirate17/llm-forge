@@ -1,7 +1,10 @@
 #![cfg(target_os = "linux")]
 #[path = "support/forge_binary.rs"]
 mod forge_binary;
+#[path = "support/json_output.rs"]
+mod json_output;
 use git2::{Repository, RepositoryInitOptions, Signature};
+use json_output::parsed as value;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -74,15 +77,6 @@ impl Drop for Fixture {
         std::fs::remove_dir_all(&self.root).unwrap();
     }
 }
-fn value(output: Output) -> Value {
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&output.stdout).unwrap()
-}
-
 #[test]
 fn inspect_resolves_staged_tree_with_no_external_programs() {
     let fixture = Fixture::new();

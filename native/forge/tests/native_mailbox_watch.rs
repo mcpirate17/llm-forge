@@ -1,9 +1,12 @@
 //! Disposable native mailbox presentation fixtures. No peer or model is launched.
 #![cfg(target_os = "linux")]
+#[path = "support/json_output.rs"]
+mod json_output;
 #[allow(dead_code)]
 mod support;
 use conductor_native::a2a_store::Store;
 use forge::process_group::ProcessGroup;
+use json_output::parsed;
 use rusqlite::Connection;
 use serde_json::Value;
 use std::io::{BufRead, Read, Write};
@@ -61,14 +64,6 @@ impl Fixture {
             std::thread::sleep(Duration::from_millis(5));
         }
     }
-}
-fn parsed(output: Output) -> Value {
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&output.stdout).unwrap()
 }
 fn pidfd(pid: u32) -> OwnedFd {
     let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0u32) };

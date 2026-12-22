@@ -5,6 +5,7 @@
 
 use crate::identity;
 use crate::ownership;
+use crate::read_budget::default_gate_state_dir;
 use crate::write_targets::{absolute_write_targets, normalize_lexically, OPAQUE_WRITE};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -133,38 +134,8 @@ fn bash_command(payload: &Value) -> String {
         .to_string()
 }
 
-fn state_dir() -> PathBuf {
-    if let Ok(raw) = std::env::var("CRG_GATE_STATE_DIR") {
-        let trimmed = raw.trim();
-        if !trimmed.is_empty() {
-            return PathBuf::from(trimmed);
-        }
-    }
-    if let Ok(xdg) = std::env::var("XDG_STATE_HOME") {
-        let trimmed = xdg.trim();
-        if !trimmed.is_empty() {
-            return PathBuf::from(trimmed).join("llm-forge").join("crg-gate");
-        }
-    }
-    if let Ok(home) = std::env::var("HOME") {
-        let trimmed = home.trim();
-        if !trimmed.is_empty() {
-            return PathBuf::from(trimmed)
-                .join(".local")
-                .join("state")
-                .join("llm-forge")
-                .join("crg-gate");
-        }
-    }
-    #[cfg(unix)]
-    let leaf = format!("llm-forge-crg-gate-{}", unsafe { libc::geteuid() });
-    #[cfg(not(unix))]
-    let leaf = "llm-forge-crg-gate".to_string();
-    std::env::temp_dir().join(leaf)
-}
-
 fn ensure_state_dir() -> std::io::Result<PathBuf> {
-    let dir = state_dir();
+    let dir = default_gate_state_dir();
     #[cfg(unix)]
     {
         use std::os::unix::fs::{DirBuilderExt, MetadataExt};
@@ -596,7 +567,7 @@ pub fn verify_bash(
             None,
         );
     }
-    let dir = state_dir();
+    let dir = default_gate_state_dir();
     let key = state_key(payload).unwrap_or_default();
     if !state_path(&dir, &key, "graph-used").is_file() {
         return crate::current_work_guard::hook_response(
