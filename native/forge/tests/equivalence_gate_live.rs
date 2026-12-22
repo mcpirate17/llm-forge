@@ -1,5 +1,5 @@
 #![cfg(target_os = "linux")]
-//! Explicitly delegated real-guest controls; every private fixture is retained.
+//! Explicitly delegated real-guest controls; a private fixture is kept only when its test fails.
 #[path = "support/candidate_policy_fixture.rs"]
 #[allow(dead_code)]
 mod candidate_policy_fixture;
@@ -141,7 +141,7 @@ impl Harness {
             "max_wall_seconds":150,"max_cpu_seconds":120,"max_address_space_mib":16384});
         private_file(&grants, &serde_json::to_vec(&value).unwrap());
         eprintln!(
-            "retained equivalence gate fixture {}",
+            "equivalence gate fixture, kept if this test fails: {}",
             fixture.root.display()
         );
         Self {
@@ -215,6 +215,13 @@ impl Harness {
     }
     fn assert_no_scratch(&self) {
         assert_eq!(fs::read_dir(&self.scratch).unwrap().count(), 0);
+    }
+}
+impl Drop for Harness {
+    fn drop(&mut self) {
+        if !thread::panicking() {
+            fs::remove_dir_all(&self.fixture.root).unwrap();
+        }
     }
 }
 struct OwnedChild {

@@ -109,9 +109,14 @@ pub fn post_land(here: &Path, config: &Config) -> PostLand {
         timeout: POST_LAND_TIMEOUT,
     };
     match run_shell(&run) {
-        Ok(Outcome::Passed) => PostLand::Ran,
+        Ok(Outcome::Passed) => {
+            // Only a failure's log is worth keeping; losing the race to remove it is harmless.
+            let _ = std::fs::remove_file(&log);
+            PostLand::Ran
+        }
         Ok(outcome) => PostLand::Failed(format!(
-            "`{command}` {outcome:?}; log tail:\n{}",
+            "`{command}` {outcome:?}; full log {}; log tail:\n{}",
+            log.display(),
             tail(&log, 20)
         )),
         Err(error) => PostLand::Failed(format!("`{command}`: {error:#}")),
@@ -674,9 +679,12 @@ blocking = false
         let work = checkout("fail");
         let failed = post_land(&work, &with_post_land("exit 3"));
         assert!(matches!(failed, PostLand::Failed(ref why) if why.contains("exit 3")));
+        let log = std::env::temp_dir().join(format!("forge-post-land-{}.log", std::process::id()));
+        assert!(log.exists(), "a failure keeps its log");
         report_post_land(&work, &with_post_land("exit 3"));
         let ran = post_land(&work, &with_post_land("touch ran.txt"));
         assert_eq!(ran, PostLand::Ran);
+        assert!(!log.exists(), "a pass removes its log");
         assert!(work.join("ran.txt").exists());
         run_git(
             &work,
@@ -685,6 +693,7 @@ blocking = false
         let fetch = post_land(&work, &with_post_land("touch never.txt"));
         assert!(matches!(fetch, PostLand::Failed(_)));
         assert!(!work.join("never.txt").exists());
+        std::fs::remove_dir_all(work.parent().unwrap()).unwrap();
     }
 
     #[test]
@@ -697,6 +706,7 @@ blocking = false
         run_git(&work, &["checkout", "-q", "master"]);
         let plain = Config::parse(SAMPLE).unwrap();
         assert!(matches!(post_land(&work, &plain), PostLand::Skipped(_)));
+        std::fs::remove_dir_all(work.parent().unwrap()).unwrap();
     }
 
     #[test]

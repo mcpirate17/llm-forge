@@ -433,8 +433,9 @@ mod tests {
     }
 
     /// A bare origin whose HEAD advertises `head_branch`, wired to `repo`.
-    fn bare_origin(repo: &Path, label: &str, head_branch: &str) -> PathBuf {
-        let origin = scratch(label);
+    /// It sits beside `repo`, so removing the test's folder removes both.
+    fn bare_origin(repo: &Path, head_branch: &str) {
+        let origin = repo.parent().unwrap().join("origin.git");
         git(
             repo,
             &[
@@ -450,7 +451,6 @@ mod tests {
             repo,
             &["remote", "add", "origin", &origin.display().to_string()],
         );
-        origin
     }
 
     #[test]
@@ -462,7 +462,7 @@ mod tests {
             b"[tool.conductor]\nintegration_branch = \"main\"\n",
         )
         .unwrap();
-        bare_origin(&repo, "configured-origin", "main");
+        bare_origin(&repo, "main");
         git(&repo, &["push", "--quiet", "origin", "main"]);
         assert_eq!(default_integration_ref(&repo, true).unwrap(), "origin/main");
         std::fs::remove_dir_all(repo.parent().unwrap()).ok();
@@ -482,7 +482,7 @@ mod tests {
             b"[tool.conductor]\nintegration_branch = \"wip\"\n",
         )
         .unwrap();
-        bare_origin(&repo, "nested-origin", "trunk");
+        bare_origin(&repo, "trunk");
         git(&repo, &["push", "--quiet", "origin", "wip"]);
         let sub = repo.join("sub");
         std::fs::create_dir_all(&sub).unwrap();
@@ -514,7 +514,7 @@ mod tests {
     fn the_origin_head_symref_answers_stripped_of_its_namespace() {
         let _guard = lock_env();
         let repo = seeded("symref", "work");
-        bare_origin(&repo, "symref-origin", "master");
+        bare_origin(&repo, "master");
         git(&repo, &["push", "--quiet", "origin", "work:master"]);
         git(
             &repo,
@@ -540,7 +540,7 @@ mod tests {
         // offline leg (exactly one of origin/{master,main}) cannot answer and
         // the advertisement arm is what resolves.
         let repo = seeded("ls-remote", "work");
-        bare_origin(&repo, "ls-remote-origin", "trunk");
+        bare_origin(&repo, "trunk");
         git(&repo, &["push", "--quiet", "origin", "work:trunk"]);
         // No bound refs/remotes/origin/HEAD (a plain push never creates one),
         // so only `ls-remote --symref` can name the line.
@@ -647,7 +647,7 @@ mod tests {
         // remote: that is not a pushed-then-pruned branch, so the worktree
         // must not read as landed.
         let repo = seeded("half-upstream", "main");
-        bare_origin(&repo, "half-upstream-origin", "main");
+        bare_origin(&repo, "main");
         git(&repo, &["push", "--quiet", "origin", "main"]);
         let wt = repo.parent().unwrap().join("wt");
         git(

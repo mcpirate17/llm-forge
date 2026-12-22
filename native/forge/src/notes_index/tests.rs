@@ -81,6 +81,7 @@ fn rebuild_indexes_repo_and_vault_together() {
     let hits = search_notes(&conn, "tfwd", 10).unwrap();
     assert_eq!(hits.len(), 1);
     assert!(hits[0].path.ends_with("alpha.md"));
+    std::fs::remove_dir_all(tmp).unwrap();
 }
 
 #[test]
