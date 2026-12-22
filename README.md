@@ -115,12 +115,6 @@ There are useful measurements, with specific limits:
   for the full file: 84.4% fewer tokens, including the complete JSON response,
   under a pinned GPT-2 tokenizer. It omits function bodies and does not establish
   task quality or time saved. [Measured benefits](docs/performance.md)
-- The first matched Python/native migration benchmark found a **slowdown**:
-  relocating 256 console launchers took a median 321.7 ms natively versus
-  Python's 30.0 ms. Both produced the checked outputs; the native path performs
-  additional safety work. A native rewrite is not automatically a speedup.
-  A follow-up native optimization reduced CPU use by about 30% at that size,
-  while wall time changed little. [Matched runs and method](docs/performance.md)
 - One context fixture went from **57,430 input tokens to 3,277 rendered tokens**,
   with a separate 512-token reserve. That is 94.3% less rendered text under its
   pinned tokenizer, after dropping 29 old groups; downstream task quality was

@@ -20,10 +20,10 @@ as planned; where the build differs, [ledger.md](../ledger.md) and
 2. **Resident-context composition per turn.** For a sampled turn: bytes from
    system prompt, `CLAUDE.md`, `MEMORY.md`, tool results, system-reminder
    blocks, hook `additionalContext`, attachments. Answers "what is actually
-   in the resident context" ([starting measurement](../performance.md#what-agent-sessions-cost-on-the-host-project)) instead of assuming.
+   in the resident context" instead of assuming.
 3. **Resend waste.** Bytes of an attachment or reminder that are byte-
    identical to a prior turn in the same session, re-sent anyway. The
-   `CLAUDE.md` + `MEMORY.md` resend in the starting measurement is one
+   An instruction file re-sent many times in one session is one
    instance of this; the ledger must produce that number automatically, not
    by hand-audit.
 4. **Hook ms and tool-output bytes per call.** Per-event `elapsed_ms`
@@ -156,7 +156,7 @@ already changed:
 1. **Median hook `elapsed_ms` per event**, from `hook_rollup` — holds Phase
    1's "<5ms fixed cost" claim to a number that can regress.
 2. **Resend bytes per session** (Section 1.3) — the single biggest
-   identified waste in the starting measurement and the most directly
+   identified waste and the most directly
    actionable (SessionStart/compaction wiring).
 3. **Tokens per landed PR**, from `agent_rollup` — the number the owner's
    "minimize cost" goal is actually graded on; the other two are levers on

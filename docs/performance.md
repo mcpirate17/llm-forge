@@ -43,10 +43,9 @@ faster ones.
   and 10.7 times slower at 256; `forge analyze tests` 21% slower; mutation
   coverage and canary reports 80% slower. See
   [Cost of one Forge call](#cost-of-one-forge-call) and the Rust port table.
-- **Session cost held to a baseline.** `forge ledger audit` compares
-  session-cost metrics, such as 8,206,834 tokens per landed pull request, with a
-  recorded baseline. It has not been re-recorded, so no saving is shown. See
-  [What agent sessions cost on the host project](#what-agent-sessions-cost-on-the-host-project).
+- **Session cost is yours to measure.** `forge ledger audit` compares your
+  own sessions with a baseline you record; this page holds no figures for it.
+  See [Session cost on your own project](#session-cost-on-your-own-project).
 - **Unmeasured:** a faster or cheaper agent task overall; see
   [Not measured](#not-measured).
 
@@ -171,39 +170,25 @@ wall p95 rose from 21.870 to 22.512 ms. `openat` and `openat2` calls fell from 3
 ([after](benchmarks/product-value/profile-0cb1100.json)); all 768 fsync calls
 remained. No Python comparison was run after this change.
 
-## What agent sessions cost on the host project
+## Session cost on your own project
 
-`forge ledger audit` computes five session-cost metrics from the ledger's
-rollup files and compares them with a recorded baseline, so a change that makes
-sessions more expensive beyond the tolerance fails the check. The baseline
-covers one week (2026-09-07 to 2026-09-13) and was added in commit `d6fb8b8`.
-It holds four values; `cheap_tier_rework_rate` had no data and is `null`:
+Forge ships no session-cost figures: they depend on the project, the models and
+how its agents work. It gives you the tool to hold your own to a baseline.
+`forge ledger audit` computes five metrics from the ledger's rollup files:
+tokens per landed pull request, instruction bytes re-sent per session, median
+hook time, the share of sub-agent dispatches over their token cap, and the
+rework rate of the cheap tier. A metric with no data is reported as such, never
+as a pass. Definitions are in [ledger](ledger.md).
 
-| Metric | Baseline | Sample |
-| --- | ---: | ---: |
-| Tokens per landed pull request | 8,206,834 | 83 pull requests |
-| Instruction bytes re-sent per session | 953,762 | 240 sessions |
-| Median hook time | 15.4 ms | 986 |
-| Sub-agent dispatches over their token cap | 77.4% | 199 dispatches |
+```sh
+forge ledger budget audit --host /path/to/host --record   # write the baseline
+forge ledger budget audit --host /path/to/host            # compare with it
+```
 
-Source: [`ledger/cost_budget_baseline.json`](../ledger/cost_budget_baseline.json).
-Metric definitions are in [ledger](ledger.md). The baseline has not been
-re-recorded since, so this page cannot say whether these numbers went down.
-
-The measurement that started the work, on the same host project. It has no
-receipt file: the figures come from the roadmap as first committed (`83504e7`),
-which does not record the date or the method.
-
-| What | Value |
-| --- | --- |
-| Share of spend that is cache reads, 40 largest sessions | 66% (16.77 billion tokens); output is 16% |
-| Mean context resident per turn | about 180,000 tokens |
-| Instruction files re-sent in one 947-call session | 11 times, about 55,000 tokens |
-| Hook text in that session | about 9,500 tokens |
-| Fixed hook time per Bash call | about 55 ms in PreToolUse plus 48 ms in PostToolUse; hook logic was 17 ms and 5.5 ms, the rest two Python starts |
-
-None of these has been taken again with the same method, so they say where the
-cost was, not how much of it Forge removed.
+The baseline is `ledger/cost_budget_baseline.json` under the host, and only
+`--record` changes it. A later audit reports a regression when a metric is worse
+than its baseline by more than the tolerance; that is what the
+`cost-budget-audit` step of candidate review fails on ([review](review.md)).
 
 ## Not measured
 
