@@ -194,8 +194,10 @@ approved commands automatically is excluded.
 
 Raw values: [agent-trial-output-trimming](../research/performance/agent-trial-output-trimming.json).
 No measurable difference: output seldom reached the limit in these short
-sessions. The setups were interleaved, four sessions at a time. The file does
-not record the Forge build.
+sessions. The setups were interleaved, four sessions at a time. The hook was
+Forge 0.8.21 at `3a00967`, which the receipt file does not record. That build
+trimmed Bash output as the current one does, but did not yet trim Grep results,
+and a trimmed Read could show wrong line numbers (both fixed in `2a3968f`).
 
 The two plain setups answered the same questions in 103 and 127 turns, so
 run-to-run spread is large next to every difference above.
