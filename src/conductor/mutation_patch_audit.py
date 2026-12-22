@@ -212,10 +212,10 @@ class _TreeHasher:
     def native_fingerprint(self) -> str | None:
         """Capture the shared native source fingerprint once per audit."""
         if not self._native_fingerprint_loaded:
-            import conductor_native
+            from conductor._native import native_source_fingerprint
 
             try:
-                self._native_fingerprint = conductor_native.native_source_fingerprint(str(self._root))
+                self._native_fingerprint = native_source_fingerprint(str(self._root))
             except OSError:
                 self._native_fingerprint = None
             self._native_fingerprint_loaded = True
@@ -237,10 +237,9 @@ def _native_runner_rejection(
 ) -> str | None:
     """Check native source freshness with the shared native validator."""
 
-    import conductor_native
+    from conductor._native import native_runner_rejection
 
-    return conductor_native.native_runner_rejection(json.dumps(receipt), tree.native_fingerprint())
-
+    return native_runner_rejection(json.dumps(receipt), tree.native_fingerprint())
 
 
 def _receipt_rejection(

@@ -44,7 +44,7 @@ BASELINE_EXPIRES ?= $(shell $(UV) run python -c \
   'import tomllib; from conductor.project_paths import project_paths; \
    print(tomllib.loads(project_paths(".").policy_path.read_text(encoding="utf-8"))["baseline_expires"])')
 
-.PHONY: build install test test-install test-contract-registry native gate candidate-review local-preview local-check local-verify \
+.PHONY: build install test test-install test-contract-registry test-python-contracts native gate candidate-review local-preview local-check local-verify \
 	mutation-plan mutation-generate mutation-engine-run mutation-evidence \
 	mutation-canary mutation-coverage baselines baseline-jscpd baseline-pmd \
 	baseline-complexity baseline-vulture help
@@ -78,6 +78,19 @@ test: test-install  ## Run all default native release tests without interpreter 
 # Slop-consumer registry assertion; it never enables python/python-compat-tests.
 test-contract-registry:  ## Check embedded contract discovery without Python
 	$(NATIVE_ENV) cargo +1.98.0 test --release --offline --locked --jobs "$(CARGO_BUILD_JOBS)" --manifest-path native/conductor-native/Cargo.toml --features bundled-sqlite,contract-registry --lib --test python_contracts_discovery --target-dir "$(CONTRACT_REGISTRY_TARGET_ROOT)"
+
+# The one test target that runs Python. It builds its own environment from uv.lock
+# and this checkout's crates, so an installed or stale extension is never tested.
+PYTHON_CONTRACTS_ROOT = $(FORGE_TARGET_ROOT)/python-contracts
+PYTHON_CONTRACTS_VENV = $(PYTHON_CONTRACTS_ROOT)/venv
+PYTHON_CONTRACTS_FORGE = $(if $(FORGE_BIN),$(FORGE_BIN),$(FORGE_TARGET_ROOT)/test-install/bin/forge)
+test-python-contracts: $(if $(FORGE_BIN),,test-install)  ## Run the Python binding contracts in an isolated environment
+	UV_PROJECT_ENVIRONMENT="$(PYTHON_CONTRACTS_VENV)" CUDA_VISIBLE_DEVICES= CARGO_BUILD_JOBS="$(CARGO_BUILD_JOBS)" RUSTUP_TOOLCHAIN=1.98.0 \
+		$(UV) sync --locked --no-default-groups --extra test --no-install-package forge-cli --python 3.12
+	$(NATIVE_ENV) PYO3_PYTHON="$(PYTHON_CONTRACTS_VENV)/bin/python" FORGE_BIN="$(PYTHON_CONTRACTS_FORGE)" \
+		PATH="$(PYTHON_CONTRACTS_VENV)/bin:$$PATH" PYTHONDONTWRITEBYTECODE=1 \
+		PYTHONPATH="$(CURDIR)/src:$$("$(PYTHON_CONTRACTS_VENV)/bin/python" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')" \
+		cargo +1.98.0 test --offline --locked --no-fail-fast --jobs "$(CARGO_BUILD_JOBS)" --manifest-path native/conductor-native/Cargo.toml --features python-compat-tests --test 'python_contracts_*' --target-dir "$(PYTHON_CONTRACTS_ROOT)/cargo" -- --test-threads=1
 
 native: build  ## Build native Forge; test fixtures compile natively on demand
 

@@ -7,7 +7,7 @@ a. no module under ``conductor/`` (tests included) reaches a project package
    (``research``, ``component_fab``, ``aria_*``, ``research_runtime_native``) at any
    scope -- import statements, function-scope imports, ``importlib`` string literals;
 b. no generic hook under ``.claude/hooks`` (``project/`` excluded) or ``.agent_hooks``
-   contains a project path literal;
+   contains a project path literal (a tree whose hooks are all native has none to read);
 c. no non-test conductor module contains a host path literal (``Path.home()`` / env);
 d. ``conductor/_native.py`` is the only module naming the native crate, and every
    symbol it re-exports exists in the installed crate.
@@ -209,8 +209,6 @@ def check_all(
     package_dir: Path, hook_dirs: Sequence[Path] | None = None
 ) -> dict[str, list[Violation]]:
     dirs = default_hook_dirs(package_dir) if hook_dirs is None else list(hook_dirs)
-    if not dirs:
-        raise FileNotFoundError(f"no hook tree found next to {package_dir}")
     facts = _facts(package_dir, dirs)
     return {
         "a": _violations("a", facts["a"]),
@@ -244,7 +242,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     for rule, violations in results.items():
         for violation in violations:
             print(f"  {violation}")
-        if not violations:
+        if rule == "b" and not default_hook_dirs(package_dir):
+            print("  rule b: no hook tree here, nothing to check")
+        elif not violations:
             print(f"  rule {rule}: clean")
     return 1 if total else 0
 

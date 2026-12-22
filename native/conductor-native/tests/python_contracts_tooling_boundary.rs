@@ -202,12 +202,6 @@ fn configure_plugin_env(case: &mut Case, value: Option<&str>) {
     }
 }
 
-fn call_check_all<'py>(py: Python<'py>, package: &Path) -> PyResult<Bound<'py, PyAny>> {
-    module(py, "conductor.tooling_boundary")
-        .getattr("check_all")?
-        .call1((path(py, package),))
-}
-
 #[test]
 fn rule_a_no_conductor_module_reaches_a_project_package() {
     let case = Case::new();
@@ -220,38 +214,6 @@ fn rule_a_no_conductor_module_reaches_a_project_package() {
             &package,
         );
         assert!(violation_strings(&rows).is_empty());
-    });
-    drop(case);
-}
-
-#[test]
-fn rule_b_generic_hooks_carry_no_project_literal() {
-    let case = Case::new();
-    Python::attach(|py| {
-        let api = module(py, "conductor.tooling_boundary");
-        let package = source_package();
-        let dirs = api
-            .getattr("default_hook_dirs")
-            .unwrap()
-            .call1((path(py, &package),))
-            .unwrap();
-        assert!(
-            dirs.len().unwrap() > 0,
-            "no hook tree found next to the package"
-        );
-        let rows = api
-            .getattr("check_hook_literals")
-            .unwrap()
-            .call1((dirs, path(py, &package)))
-            .unwrap();
-        assert!(violation_strings(
-            &rows
-                .try_iter()
-                .unwrap()
-                .map(Result::unwrap)
-                .collect::<Vec<_>>()
-        )
-        .is_empty());
     });
     drop(case);
 }
@@ -308,6 +270,8 @@ fn cli_reports_clean_on_this_repo() {
         let (stdout, _) = captured.finish(py);
         assert_eq!(status, 0);
         assert!(stdout.contains("findings=0") && stdout.contains("rule d: clean"));
+        // Hooks moved into native Forge, so rule b must say it read nothing, not "clean".
+        assert!(stdout.contains("rule b: no hook tree here"), "{stdout}");
     });
     drop(case);
 }
@@ -692,12 +656,6 @@ fn rule_b_default_hook_dirs_cover_repo_and_standalone_layouts() {
                 .len()
                 .unwrap(),
             0
-        );
-        assert_error(
-            py,
-            call_check_all(py, &nowhere).unwrap_err(),
-            &module(py, "builtins").getattr("FileNotFoundError").unwrap(),
-            "no hook tree",
         );
     });
 }
