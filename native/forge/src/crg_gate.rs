@@ -365,6 +365,32 @@ fn record_exposure(
     }
 }
 
+/// Why no claim lets `owner` write `target`: another lane holds it, the
+/// owner's own claim lapsed, or there is none.
+fn claim_refusal(owner: &str, target: &str, holders: &[String], lapsed: &[String]) -> String {
+    if !holders.is_empty() {
+        return format!(
+            "path {} is held by {}; owner={} has no live claim on it — \
+             coordinate via A2A or wait for expiry",
+            python_repr(target),
+            holders.join("; "),
+            python_repr(owner),
+        );
+    }
+    if !lapsed.is_empty() {
+        return format!(
+            "your claim on {} is no longer live: {} — re-claim the path before writing",
+            python_repr(target),
+            lapsed.join("; ")
+        );
+    }
+    format!(
+        "no live exact claim for owner={} path={}",
+        python_repr(owner),
+        python_repr(target)
+    )
+}
+
 /// `_claim_allows`: whether `owner` may write `target`, and a detail message
 /// (the reason when denied; the store digest -- unused by `verify_bash`'s
 /// caller -- when allowed).
@@ -442,36 +468,7 @@ fn claim_allows(
             claim.claim_id
         ));
     }
-    if !holders.is_empty() {
-        return (
-            false,
-            format!(
-                "path {} is held by {}; owner={} has no live claim on it — \
-                 coordinate via A2A or wait for expiry",
-                python_repr(target),
-                holders.join("; "),
-                python_repr(owner),
-            ),
-        );
-    }
-    if !lapsed.is_empty() {
-        return (
-            false,
-            format!(
-                "your claim on {} is no longer live: {} — re-claim the path before writing",
-                python_repr(target),
-                lapsed.join("; ")
-            ),
-        );
-    }
-    (
-        false,
-        format!(
-            "no live exact claim for owner={} path={}",
-            python_repr(owner),
-            python_repr(target)
-        ),
-    )
+    (false, claim_refusal(owner, target, &holders, &lapsed))
 }
 
 fn bash_target_views(

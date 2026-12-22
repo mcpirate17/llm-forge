@@ -262,6 +262,81 @@ struct RollupOutput {
     agent_rollup: Vec<(String, super::agent::AgentRollupRow)>,
 }
 
+/// Joins the landed commits under `repo` to this run's sessions, adding
+/// the `agent_rollup` rows and the `task_dispatch` outcomes.
+fn roll_up_landed(
+    args: &RollupArgs,
+    repo: &Path,
+    today: &str,
+    output: &mut RollupOutput,
+) -> Result<()> {
+    let project = args.project.as_deref().expect("checked above");
+    let commits = super::landed::scan(
+        repo,
+        args.since.as_deref(),
+        args.last,
+        args.branch.as_deref(),
+    )
+    .with_context(|| format!("scanning landed commits in {}", repo.display()))?;
+    let sessions: Vec<SessionRollupRow> = output
+        .session_rollup
+        .iter()
+        .map(|(_, row)| row.clone())
+        .collect();
+    let (agent_rows, joins) =
+        super::agent::build_agent_rollup(&commits, &sessions, project, args.cap);
+    report_joins(&joins);
+    for row in agent_rows {
+        output.agent_rollup.push((today.to_string(), row));
+    }
+
+    // The outcome join (design section 5, item 3): reuses the same
+    // `joins` the agent_rollup step above just computed, so a
+    // `task_dispatch` row's `landed`/`required_rework`/
+    // `ci_red_on_first_push` agree with whatever `agent_rollup` already
+    // decided about that session's commits. Gated entirely on the
+    // `ci_history` cache existing under `repo` -- see `outcome::apply`.
+    super::outcome::apply(&mut output.task_dispatch, &joins, repo)
+        .with_context(|| format!("outcome join against {}", repo.display()))?;
+    Ok(())
+}
+
+/// Says on stderr how the landed commits joined, naming each unjoined one.
+fn report_joins(joins: &[super::agent::CommitJoin]) {
+    let unjoined = super::agent::unjoined_commit_count(joins);
+    if unjoined > 0 {
+        eprintln!(
+            "forge ledger rollup: {unjoined}/{} landed commits have no joined session (design step 4 finding, not tuned away):",
+            joins.len()
+        );
+        for join in joins.iter().filter(|j| j.join_method == "unjoined") {
+            eprintln!(
+                "  {} pr={}",
+                join.sha,
+                join.pr_number
+                    .map(|n| n.to_string())
+                    .unwrap_or_else(|| "-".to_string())
+            );
+        }
+    }
+    let ambiguous = joins.iter().filter(|j| j.ambiguous).count();
+    let by_method = |method: &str| joins.iter().filter(|j| j.join_method == method).count();
+    eprintln!(
+        "forge ledger rollup: joined {}/{} landed commits: session_url={} commit_subject={} time_window={} unjoined={}",
+        joins.len() - by_method("unjoined"),
+        joins.len(),
+        by_method("session_url"),
+        by_method("commit_subject"),
+        by_method("time_window"),
+        by_method("unjoined"),
+    );
+    if ambiguous > 0 {
+        eprintln!(
+            "forge ledger rollup: {ambiguous} landed commit(s) matched more than one session on a fallback join (commit_subject or time_window; every candidate was credited)"
+        );
+    }
+}
+
 pub fn run(args: RollupArgs) -> Result<i32> {
     if args.paths.is_empty() {
         bail!("forge ledger rollup: pass at least one transcript/telemetry file or directory");
@@ -307,65 +382,7 @@ pub fn run(args: RollupArgs) -> Result<i32> {
     build_task_dispatch(&summaries, args.cap, &mut output)?;
 
     if let Some(repo) = &args.repo {
-        let project = args.project.as_deref().expect("checked above");
-        let commits = super::landed::scan(
-            repo,
-            args.since.as_deref(),
-            args.last,
-            args.branch.as_deref(),
-        )
-        .with_context(|| format!("scanning landed commits in {}", repo.display()))?;
-        let sessions: Vec<SessionRollupRow> = output
-            .session_rollup
-            .iter()
-            .map(|(_, row)| row.clone())
-            .collect();
-        let (agent_rows, joins) =
-            super::agent::build_agent_rollup(&commits, &sessions, project, args.cap);
-        let unjoined = super::agent::unjoined_commit_count(&joins);
-        if unjoined > 0 {
-            eprintln!(
-                "forge ledger rollup: {unjoined}/{} landed commits have no joined session (design step 4 finding, not tuned away):",
-                joins.len()
-            );
-            for join in joins.iter().filter(|j| j.join_method == "unjoined") {
-                eprintln!(
-                    "  {} pr={}",
-                    join.sha,
-                    join.pr_number
-                        .map(|n| n.to_string())
-                        .unwrap_or_else(|| "-".to_string())
-                );
-            }
-        }
-        let ambiguous = joins.iter().filter(|j| j.ambiguous).count();
-        let by_method = |method: &str| joins.iter().filter(|j| j.join_method == method).count();
-        eprintln!(
-            "forge ledger rollup: joined {}/{} landed commits: session_url={} commit_subject={} time_window={} unjoined={}",
-            joins.len() - by_method("unjoined"),
-            joins.len(),
-            by_method("session_url"),
-            by_method("commit_subject"),
-            by_method("time_window"),
-            by_method("unjoined"),
-        );
-        if ambiguous > 0 {
-            eprintln!(
-                "forge ledger rollup: {ambiguous} landed commit(s) matched more than one session on a fallback join (commit_subject or time_window; every candidate was credited)"
-            );
-        }
-        for row in agent_rows {
-            output.agent_rollup.push((today.clone(), row));
-        }
-
-        // The outcome join (design section 5, item 3): reuses the same
-        // `joins` the agent_rollup step above just computed, so a
-        // `task_dispatch` row's `landed`/`required_rework`/
-        // `ci_red_on_first_push` agree with whatever `agent_rollup` already
-        // decided about that session's commits. Gated entirely on the
-        // `ci_history` cache existing under `repo` -- see `outcome::apply`.
-        super::outcome::apply(&mut output.task_dispatch, &joins, repo)
-            .with_context(|| format!("outcome join against {}", repo.display()))?;
+        roll_up_landed(&args, repo, &today, &mut output)?;
     }
 
     if args.dry_run {

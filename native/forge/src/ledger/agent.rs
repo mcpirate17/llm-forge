@@ -155,130 +155,153 @@ pub fn join_commits<'a>(
     commits
         .iter()
         .map(|commit| {
-            let commit_ids: BTreeSet<&str> = commit
-                .harness_session_ids
-                .iter()
-                .map(String::as_str)
-                .collect();
-            let primary: Vec<&&SessionRollupRow> = in_project
-                .iter()
-                .filter(|s| {
-                    s.harness_session_ids
-                        .iter()
-                        .any(|id| commit_ids.contains(id.as_str()))
-                })
-                .collect();
-            if !primary.is_empty() {
-                return CommitJoin {
-                    sha: commit.sha.clone(),
-                    pr_number: commit.pr_number,
-                    session_ids: primary.iter().map(|s| s.session_id.clone()).collect(),
-                    join_method: "session_url",
-                    ambiguous: false,
-                };
-            }
-
-            // (2) `commit_subject`: the session that typed this commit
-            // holds its subject's digest (`subject.rs` -- the `git commit
-            // -m` / `gh pr create --title` the reader hashed). An empty
-            // digest means the subject was refused (shorter than
-            // `MIN_SUBJECT_CHARS`) or absent: no key, no match. A subagent
-            // row that matches credits BOTH itself and its parent (the
-            // parent from the subagent's recorded `parent_session_id`, per
-            // #45's identity rule) so per-agent totals are not split
-            // between a dispatch and the subagent that typed for it.
-            if !commit.subject_digest.is_empty() {
-                let subject_matches: Vec<&SessionRollupRow> = in_project
-                    .iter()
-                    .copied()
-                    .filter(|s| s.commit_subject_digests.contains(&commit.subject_digest))
-                    .collect();
-                if !subject_matches.is_empty() {
-                    let mut credited: Vec<String> = subject_matches
-                        .iter()
-                        .map(|s| s.session_id.clone())
-                        .collect();
-                    for matched in &subject_matches {
-                        if let Some(parent) = matched
-                            .parent_session_id
-                            .as_deref()
-                            .filter(|_| matched.is_subagent)
-                            .filter(|p| in_project.iter().any(|s| s.session_id.as_str() == *p))
-                        {
-                            if !credited.iter().any(|sid| sid == parent) {
-                                credited.push(parent.to_string());
-                            }
-                        }
-                    }
-                    return CommitJoin {
-                        sha: commit.sha.clone(),
-                        pr_number: commit.pr_number,
-                        session_ids: credited,
-                        join_method: "commit_subject",
-                        // Ambiguity counts MATCHES, not the parent rows a
-                        // match expanded to: a coordinator and its
-                        // subagent both typing the same PR title is a real
-                        // case -- reported, not guessed.
-                        ambiguous: subject_matches.len() > 1,
-                    };
-                }
-            }
-
-            let mut fallback: Vec<&SessionRollupRow> = match parse_utc_seconds(&commit.merged_at) {
-                Some(merged_at) => {
-                    let window_start = merged_at - 6 * 3600;
-                    fallback_eligible
-                        .iter()
-                        .copied()
-                        .filter(|s| {
-                            let (Some(first), Some(last)) =
-                                (s.first_ts.as_deref(), s.last_ts.as_deref())
-                            else {
-                                return false;
-                            };
-                            let (Some(start), Some(end)) =
-                                (parse_utc_seconds(first), parse_utc_seconds(last))
-                            else {
-                                return false;
-                            };
-                            intervals_overlap(start, end, window_start, merged_at)
-                        })
-                        .collect()
-                }
-                None => Vec::new(),
-            };
-
-            // A `glm`-named agent's commit only ever falls back to a
-            // session whose own `models` say `glm`: crediting it to
-            // whichever unrelated session merely happened to overlap in
-            // time (the Fable-coordinator over-attribution this fix
-            // closes) is worse than reporting the commit unjoined. No
-            // matching session -> `unjoined`, on purpose, per commit.
-            if commit
-                .agent_names
-                .iter()
-                .any(|a| a.to_ascii_lowercase().starts_with("glm"))
-            {
-                fallback.retain(|s| {
-                    s.models
-                        .iter()
-                        .any(|m| m.to_ascii_lowercase().contains("glm"))
-                });
-            }
-
-            CommitJoin {
-                sha: commit.sha.clone(),
-                pr_number: commit.pr_number,
-                session_ids: fallback.iter().map(|s| s.session_id.clone()).collect(),
-                join_method: if fallback.is_empty() {
-                    "unjoined"
-                } else {
-                    "time_window"
-                },
-                ambiguous: fallback.len() > 1,
-            }
+            join_by_session_url(commit, &in_project)
+                .or_else(|| join_by_commit_subject(commit, &in_project))
+                .unwrap_or_else(|| join_by_time_window(commit, &fallback_eligible))
         })
         .collect()
+}
+
+/// (1) `session_url`: the commit and a session name the same harness session.
+fn join_by_session_url(
+    commit: &LandedCommitRow,
+    in_project: &[&SessionRollupRow],
+) -> Option<CommitJoin> {
+    let commit_ids: BTreeSet<&str> = commit
+        .harness_session_ids
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let primary: Vec<&&SessionRollupRow> = in_project
+        .iter()
+        .filter(|s| {
+            s.harness_session_ids
+                .iter()
+                .any(|id| commit_ids.contains(id.as_str()))
+        })
+        .collect();
+    if primary.is_empty() {
+        return None;
+    }
+    Some(CommitJoin {
+        sha: commit.sha.clone(),
+        pr_number: commit.pr_number,
+        session_ids: primary.iter().map(|s| s.session_id.clone()).collect(),
+        join_method: "session_url",
+        ambiguous: false,
+    })
+}
+
+/// (2) `commit_subject`: the session that typed this commit
+/// holds its subject's digest (`subject.rs` -- the `git commit
+/// -m` / `gh pr create --title` the reader hashed). An empty
+/// digest means the subject was refused (shorter than
+/// `MIN_SUBJECT_CHARS`) or absent: no key, no match. A subagent
+/// row that matches credits BOTH itself and its parent (the
+/// parent from the subagent's recorded `parent_session_id`, per
+/// #45's identity rule) so per-agent totals are not split
+/// between a dispatch and the subagent that typed for it.
+fn join_by_commit_subject(
+    commit: &LandedCommitRow,
+    in_project: &[&SessionRollupRow],
+) -> Option<CommitJoin> {
+    if commit.subject_digest.is_empty() {
+        return None;
+    }
+    let subject_matches: Vec<&SessionRollupRow> = in_project
+        .iter()
+        .copied()
+        .filter(|s| s.commit_subject_digests.contains(&commit.subject_digest))
+        .collect();
+    if subject_matches.is_empty() {
+        return None;
+    }
+    let mut credited: Vec<String> = subject_matches
+        .iter()
+        .map(|s| s.session_id.clone())
+        .collect();
+    for matched in &subject_matches {
+        if let Some(parent) = matched
+            .parent_session_id
+            .as_deref()
+            .filter(|_| matched.is_subagent)
+            .filter(|p| in_project.iter().any(|s| s.session_id.as_str() == *p))
+        {
+            if !credited.iter().any(|sid| sid == parent) {
+                credited.push(parent.to_string());
+            }
+        }
+    }
+    Some(CommitJoin {
+        sha: commit.sha.clone(),
+        pr_number: commit.pr_number,
+        session_ids: credited,
+        join_method: "commit_subject",
+        // Ambiguity counts MATCHES, not the parent rows a
+        // match expanded to: a coordinator and its
+        // subagent both typing the same PR title is a real
+        // case -- reported, not guessed.
+        ambiguous: subject_matches.len() > 1,
+    })
+}
+
+/// (3) `time_window`, or `unjoined` when no eligible session overlaps.
+fn join_by_time_window(
+    commit: &LandedCommitRow,
+    fallback_eligible: &[&SessionRollupRow],
+) -> CommitJoin {
+    let mut fallback: Vec<&SessionRollupRow> = match parse_utc_seconds(&commit.merged_at) {
+        Some(merged_at) => {
+            let window_start = merged_at - 6 * 3600;
+            fallback_eligible
+                .iter()
+                .copied()
+                .filter(|s| {
+                    let (Some(first), Some(last)) = (s.first_ts.as_deref(), s.last_ts.as_deref())
+                    else {
+                        return false;
+                    };
+                    let (Some(start), Some(end)) =
+                        (parse_utc_seconds(first), parse_utc_seconds(last))
+                    else {
+                        return false;
+                    };
+                    intervals_overlap(start, end, window_start, merged_at)
+                })
+                .collect()
+        }
+        None => Vec::new(),
+    };
+
+    // A `glm`-named agent's commit only ever falls back to a
+    // session whose own `models` say `glm`: crediting it to
+    // whichever unrelated session merely happened to overlap in
+    // time (the Fable-coordinator over-attribution this fix
+    // closes) is worse than reporting the commit unjoined. No
+    // matching session -> `unjoined`, on purpose, per commit.
+    if commit
+        .agent_names
+        .iter()
+        .any(|a| a.to_ascii_lowercase().starts_with("glm"))
+    {
+        fallback.retain(|s| {
+            s.models
+                .iter()
+                .any(|m| m.to_ascii_lowercase().contains("glm"))
+        });
+    }
+
+    CommitJoin {
+        sha: commit.sha.clone(),
+        pr_number: commit.pr_number,
+        session_ids: fallback.iter().map(|s| s.session_id.clone()).collect(),
+        join_method: if fallback.is_empty() {
+            "unjoined"
+        } else {
+            "time_window"
+        },
+        ambiguous: fallback.len() > 1,
+    }
 }
 
 /// Rolls `commits` + `sessions` up into one `AgentRollupRow` per agent named

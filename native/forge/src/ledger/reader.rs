@@ -49,17 +49,9 @@ pub fn detect_kind(path: &Path) -> Result<InputKind> {
     )
 }
 
-/// Parses one transcript JSONL file into a `TranscriptSummary`, never
-/// panicking on a malformed or truncated line -- it counts the line in
-/// `skipped_lines` instead.
-pub fn read_transcript_file(path: &Path) -> Result<TranscriptSummary> {
-    let bytes = fs::metadata(path)
-        .with_context(|| format!("stat {}", path.display()))?
-        .len();
-    let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
-    let reader = BufReader::new(file);
-
-    let mut summary = TranscriptSummary {
+/// A summary of `path` before any line has been read.
+fn empty_summary(path: &Path, bytes: u64) -> TranscriptSummary {
+    TranscriptSummary {
         path: path.display().to_string(),
         bytes,
         lines: 0,
@@ -78,7 +70,20 @@ pub fn read_transcript_file(path: &Path) -> Result<TranscriptSummary> {
         compaction_markers: Vec::new(),
         harness_session_ids: Vec::new(),
         commit_subject_digests: Vec::new(),
-    };
+    }
+}
+
+/// Parses one transcript JSONL file into a `TranscriptSummary`, never
+/// panicking on a malformed or truncated line -- it counts the line in
+/// `skipped_lines` instead.
+pub fn read_transcript_file(path: &Path) -> Result<TranscriptSummary> {
+    let bytes = fs::metadata(path)
+        .with_context(|| format!("stat {}", path.display()))?
+        .len();
+    let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    let reader = BufReader::new(file);
+
+    let mut summary = empty_summary(path, bytes);
     let mut harness_session_ids: BTreeSet<String> = BTreeSet::new();
     let mut commit_subject_digests: BTreeSet<String> = BTreeSet::new();
     // The first session id any line carries: for a subagent file this is the

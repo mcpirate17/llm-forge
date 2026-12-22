@@ -403,6 +403,27 @@ fn propagate_child_signal(signal: i32) {
     }
 }
 
+fn run_hook_command(
+    event: &str,
+    protocol: hook_protocol::Protocol,
+    host: Option<&std::path::Path>,
+) -> ExitCode {
+    match dispatch::run_hook(event, protocol, host) {
+        Ok(code) => ExitCode::from(code),
+        Err(err) => {
+            eprintln!("forge hook {event}: {err:#}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+fn run_receipt(action: ReceiptCommand) -> ExitCode {
+    match action {
+        ReceiptCommand::Verify(args) => ExitCode::from(mutation_receipt_verify::run(args)),
+        ReceiptCommand::Show(args) => command_exit("receipt show", receipt_show::run(&args), 1),
+    }
+}
+
 fn main() -> ExitCode {
     let cli = Cli::parse_from(mutation_receipt_verify::normalize_args(std::env::args_os()));
     match cli.command {
@@ -483,22 +504,13 @@ fn main() -> ExitCode {
             event,
             protocol,
             host,
-        } => match dispatch::run_hook(&event, protocol, host.as_deref()) {
-            Ok(code) => ExitCode::from(code),
-            Err(err) => {
-                eprintln!("forge hook {event}: {err:#}");
-                ExitCode::from(1)
-            }
-        },
+        } => run_hook_command(&event, protocol, host.as_deref()),
         #[cfg(target_os = "linux")]
         Command::Equivalence(args) => {
             command_exit("equivalence", forge::equivalence_backlog::run(args), 4)
         }
         Command::Mutation { action } => run_mutation(action),
-        Command::Receipt { action } => match action {
-            ReceiptCommand::Verify(args) => ExitCode::from(mutation_receipt_verify::run(args)),
-            ReceiptCommand::Show(args) => command_exit("receipt show", receipt_show::run(&args), 1),
-        },
+        Command::Receipt { action } => run_receipt(action),
         Command::Route(args) => command_exit("route", route::run(args).map(|code| code as u8), 2),
         Command::Hooks { action } => command_exit("hooks", hooks_install::run(action), 1),
         Command::Session { action } => run_session(action),
