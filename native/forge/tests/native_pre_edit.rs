@@ -124,7 +124,7 @@ fn every_edit_tool_denies_before_graph_use_without_starting_python() {
         assert!(output["hookSpecificOutput"]["permissionDecisionReason"]
             .as_str()
             .unwrap()
-            .contains("call a code-review-graph MCP tool"));
+            .contains("query the code graph"));
     }
 }
 
@@ -160,7 +160,7 @@ fn native_inspection_marks_usage_but_execution_and_edit_tools_cannot_bypass_the_
         assert!(output["hookSpecificOutput"]["permissionDecisionReason"]
             .as_str()
             .unwrap()
-            .contains("call a code-review-graph MCP tool"));
+            .contains("query the code graph"));
     }
 }
 
@@ -186,7 +186,7 @@ fn obsolete_selectors_cannot_disable_the_gate_or_enable_interpreter_delegation()
         assert!(response["hookSpecificOutput"]["permissionDecisionReason"]
             .as_str()
             .unwrap()
-            .contains("call a code-review-graph MCP tool"));
+            .contains("query the code graph"));
         assert!(String::from_utf8_lossy(&output.stderr).contains("FORGE_NATIVE_HOOKS is obsolete"));
     }
 }

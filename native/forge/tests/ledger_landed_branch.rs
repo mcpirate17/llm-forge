@@ -1,7 +1,7 @@
 //! `forge ledger landed --branch` tests (PR #45): the default branch is
 //! resolved from `refs/remotes/origin/HEAD`, falling back to `main`. The
 //! LLM monorepo integrates on `master` and has no `main` at all -- before
-//! this flag, `forge ledger rollup --repo /home/tim/Projects/LLM` died with
+//! this flag, `forge ledger rollup --repo /home/dev/Projects/LLM` died with
 //! "ambiguous argument 'main'" -- so the resolution and the fallback both
 //! get a real (synthetic) git repository each, not a parse-level fixture.
 //!

@@ -321,8 +321,8 @@ pub(crate) mod tests {
     #[test]
     fn the_memory_slug_and_slug_rules_mirror_python() {
         assert_eq!(
-            memory_slug(Path::new("/home/tim/Projects/llm_forge")),
-            "-home-tim-Projects-llm-forge"
+            memory_slug(Path::new("/home/dev/Projects/llm_forge")),
+            "-home-dev-Projects-llm-forge"
         );
         assert_eq!(slug("Coffee Habits! (2026)"), "coffee-habits-2026");
         assert_eq!(slug("!!!"), "untitled");

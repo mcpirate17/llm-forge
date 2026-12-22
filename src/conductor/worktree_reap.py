@@ -1,6 +1,6 @@
 """Remove-without-archive cleanup for linked Git worktrees.
 
-Tim's rule (2026-09-10): a worktree is a temporary sandbox for one run. It holds
+The rule (2026-09-10): a worktree is a temporary sandbox for one run. It holds
 only the directories that run imports, never checkpoints, and it goes away when
 the run ends. Five trees holding 63 GB -- 56 GB of it training checkpoints that
 ``runs.db`` still pointed at -- were standing that morning because the previous
@@ -26,7 +26,7 @@ its pushed branch is gone from the remote, or its HEAD is an ancestor of the
 integration line), the tree is idle (no live process and no file modified in
 ``--idle-hours``), its lease expired, or its registration is stale.
 
-**Nothing is archived** (Tim, 2026-09-26): whatever is meant to last is put in
+**Nothing is archived** (2026-09-26): whatever is meant to last is put in
 its permanent home by the agent before its run ends -- work committed and
 pushed, findings and reports committed, checkpoints written to the data volume.
 Everything left in the tree is deleted with ``git worktree remove --force``: no

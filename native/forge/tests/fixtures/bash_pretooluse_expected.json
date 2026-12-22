@@ -3,7 +3,7 @@
     "hookSpecificOutput": {
       "hookEventName": "PreToolUse",
       "permissionDecision": "deny",
-      "permissionDecisionReason": "BLOCKED: no live exact claim for owner='llm-b0' path='combined.log'. Create a narrow governance claim first: make governance-claim CLAIM_PATHS='<paths>' CLAIM_JUSTIFICATION='<why>' (CRG_GATE_ENFORCE_WORKTREES=0 disables worktree enforcement fleet-wide)."
+      "permissionDecisionReason": "BLOCKED: no live exact claim for owner='llm-b0' path='combined.log'. Create a narrow governance claim first: forge claim create --justification '<why>' <paths> (CRG_GATE_ENFORCE_WORKTREES=0 disables worktree enforcement fleet-wide)."
     }
   },
   "gate-both-claimed": null,
@@ -11,21 +11,21 @@
     "hookSpecificOutput": {
       "hookEventName": "PreToolUse",
       "permissionDecision": "deny",
-      "permissionDecisionReason": "BLOCKED: no live exact claim for owner='llm-b0' path='out.txt'. Create a narrow governance claim first: make governance-claim CLAIM_PATHS='<paths>' CLAIM_JUSTIFICATION='<why>' (CRG_GATE_ENFORCE_WORKTREES=0 disables worktree enforcement fleet-wide)."
+      "permissionDecisionReason": "BLOCKED: no live exact claim for owner='llm-b0' path='out.txt'. Create a narrow governance claim first: forge claim create --justification '<why>' <paths> (CRG_GATE_ENFORCE_WORKTREES=0 disables worktree enforcement fleet-wide)."
     }
   },
   "gate-claim-expired": {
     "hookSpecificOutput": {
       "hookEventName": "PreToolUse",
       "permissionDecision": "deny",
-      "permissionDecisionReason": "BLOCKED: your claim on 'out.txt' is no longer live: claim-32a72e80d2366d4d5f13 (idle since creation at 2019-12-31 00:00Z (overran its expected 02:00Z, so it lapses after 10m without a write)) \u2014 re-claim the path before writing. Create a narrow governance claim first: make governance-claim CLAIM_PATHS='<paths>' CLAIM_JUSTIFICATION='<why>' (CRG_GATE_ENFORCE_WORKTREES=0 disables worktree enforcement fleet-wide)."
+      "permissionDecisionReason": "BLOCKED: your claim on 'out.txt' is no longer live: claim-32a72e80d2366d4d5f13 (idle since creation at 2019-12-31 00:00Z (overran its expected 02:00Z, so it lapses after 10m without a write)) \u2014 re-claim the path before writing. Create a narrow governance claim first: forge claim create --justification '<why>' <paths> (CRG_GATE_ENFORCE_WORKTREES=0 disables worktree enforcement fleet-wide)."
     }
   },
   "gate-claim-other-owner": {
     "hookSpecificOutput": {
       "hookEventName": "PreToolUse",
       "permissionDecision": "deny",
-      "permissionDecisionReason": "BLOCKED: path 'out.txt' is held by someone-else until 2099-01-01T00:45Z (claim-4e7fb0b0585c2b79030d); owner='llm-b0' has no live claim on it \u2014 coordinate via A2A or wait for expiry. Create a narrow governance claim first: make governance-claim CLAIM_PATHS='<paths>' CLAIM_JUSTIFICATION='<why>' (CRG_GATE_ENFORCE_WORKTREES=0 disables worktree enforcement fleet-wide)."
+      "permissionDecisionReason": "BLOCKED: path 'out.txt' is held by someone-else until 2099-01-01T00:45Z (claim-4e7fb0b0585c2b79030d); owner='llm-b0' has no live claim on it \u2014 coordinate via A2A or wait for expiry. Create a narrow governance claim first: forge claim create --justification '<why>' <paths> (CRG_GATE_ENFORCE_WORKTREES=0 disables worktree enforcement fleet-wide)."
     }
   },
   "gate-dd-claimed": null,
@@ -34,7 +34,7 @@
     "hookSpecificOutput": {
       "hookEventName": "PreToolUse",
       "permissionDecision": "deny",
-      "permissionDecisionReason": "BLOCKED: hook has no governance identity, so no claim can be matched \u2014 export GOVERNANCE_OWNER=<lane>. Create a narrow governance claim first: make governance-claim CLAIM_PATHS='<paths>' CLAIM_JUSTIFICATION='<why>' (CRG_GATE_ENFORCE_WORKTREES=0 disables worktree enforcement fleet-wide)."
+      "permissionDecisionReason": "BLOCKED: hook has no governance identity, so no claim can be matched \u2014 export GOVERNANCE_OWNER=<lane>. Create a narrow governance claim first: forge claim create --justification '<why>' <paths> (CRG_GATE_ENFORCE_WORKTREES=0 disables worktree enforcement fleet-wide)."
     }
   },
   "gate-exact-claim-allows": null,
@@ -43,21 +43,21 @@
     "hookSpecificOutput": {
       "hookEventName": "PreToolUse",
       "permissionDecision": "deny",
-      "permissionDecisionReason": "BLOCKED: no live exact claim for owner='llm-b0' path='patch.diff'. Create a narrow governance claim first: make governance-claim CLAIM_PATHS='<paths>' CLAIM_JUSTIFICATION='<why>' (CRG_GATE_ENFORCE_WORKTREES=0 disables worktree enforcement fleet-wide)."
+      "permissionDecisionReason": "BLOCKED: no live exact claim for owner='llm-b0' path='patch.diff'. Create a narrow governance claim first: forge claim create --justification '<why>' <paths> (CRG_GATE_ENFORCE_WORKTREES=0 disables worktree enforcement fleet-wide)."
     }
   },
   "gate-no-claims": {
     "hookSpecificOutput": {
       "hookEventName": "PreToolUse",
       "permissionDecision": "deny",
-      "permissionDecisionReason": "BLOCKED: no live exact claim for owner='llm-b0' path='out.txt'. Create a narrow governance claim first: make governance-claim CLAIM_PATHS='<paths>' CLAIM_JUSTIFICATION='<why>' (CRG_GATE_ENFORCE_WORKTREES=0 disables worktree enforcement fleet-wide)."
+      "permissionDecisionReason": "BLOCKED: no live exact claim for owner='llm-b0' path='out.txt'. Create a narrow governance claim first: forge claim create --justification '<why>' <paths> (CRG_GATE_ENFORCE_WORKTREES=0 disables worktree enforcement fleet-wide)."
     }
   },
   "gate-no-graph-use": {
     "hookSpecificOutput": {
       "hookEventName": "PreToolUse",
       "permissionDecision": "deny",
-      "permissionDecisionReason": "BLOCKED: call a code-review-graph MCP tool before writing repo files in this session (this command writes out.txt)."
+      "permissionDecisionReason": "BLOCKED: query the code graph (mcp__forge__code_inspect or code_search, or a code-review-graph tool) before writing repo files in this session (this command writes out.txt)."
     }
   },
   "gate-opaque": {
@@ -71,7 +71,7 @@
     "hookSpecificOutput": {
       "hookEventName": "PreToolUse",
       "permissionDecision": "deny",
-      "permissionDecisionReason": "BLOCKED: no live exact claim for owner='llm-b0' path='b.txt'. Create a narrow governance claim first: make governance-claim CLAIM_PATHS='<paths>' CLAIM_JUSTIFICATION='<why>' (CRG_GATE_ENFORCE_WORKTREES=0 disables worktree enforcement fleet-wide)."
+      "permissionDecisionReason": "BLOCKED: no live exact claim for owner='llm-b0' path='b.txt'. Create a narrow governance claim first: forge claim create --justification '<why>' <paths> (CRG_GATE_ENFORCE_WORKTREES=0 disables worktree enforcement fleet-wide)."
     }
   },
   "gate-prefix-claim-allows": null,
@@ -82,7 +82,7 @@
     "hookSpecificOutput": {
       "hookEventName": "PreToolUse",
       "permissionDecision": "deny",
-      "permissionDecisionReason": "BLOCKED: no live exact claim for owner='llm-b0' path='config.toml'. Create a narrow governance claim first: make governance-claim CLAIM_PATHS='<paths>' CLAIM_JUSTIFICATION='<why>' (CRG_GATE_ENFORCE_WORKTREES=0 disables worktree enforcement fleet-wide)."
+      "permissionDecisionReason": "BLOCKED: no live exact claim for owner='llm-b0' path='config.toml'. Create a narrow governance claim first: forge claim create --justification '<why>' <paths> (CRG_GATE_ENFORCE_WORKTREES=0 disables worktree enforcement fleet-wide)."
     }
   },
   "gate-tee-claimed": null,
@@ -90,7 +90,7 @@
     "hookSpecificOutput": {
       "hookEventName": "PreToolUse",
       "permissionDecision": "deny",
-      "permissionDecisionReason": "BLOCKED: call a code-review-graph MCP tool before writing repo files in this session (this command writes out.txt)."
+      "permissionDecisionReason": "BLOCKED: query the code graph (mcp__forge__code_inspect or code_search, or a code-review-graph tool) before writing repo files in this session (this command writes out.txt)."
     }
   },
   "guard-bash-cat-denied": {
@@ -149,7 +149,7 @@
   "guard-local-ai-runtime-on-plain-command-allowed": null,
   "guard-mutation-hint-advisory-on-new-test-file": {
     "hookSpecificOutput": {
-      "additionalContext": "Mutation evidence covers ONLY the files you changed and the tests that exercise them -- never the whole repo. `make mutation-plan`, then `make mutation-generate`, then `make mutation-engine-run`. Automatic engines only; hand-authored mutants, manifests, survivor baselines and receipts are forbidden (KB-MUT-02). A changed test with no current receipt is debt to record in the PR body, not a reason to hold the branch.",
+      "additionalContext": "Mutation evidence covers ONLY the files you changed and the tests that exercise them -- never the whole repo. `make mutation-plan`, then `make mutation-generate`, then `make mutation-engine-run`. Automatic engines only; hand-authored mutants, manifests, survivor baselines and receipts are forbidden. A changed test with no current receipt is debt to record in the PR body, not a reason to hold the branch.",
       "hookEventName": "PreToolUse"
     }
   },

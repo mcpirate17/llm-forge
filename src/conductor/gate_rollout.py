@@ -26,7 +26,7 @@ findings list shipped with this module and was never called by anything; it was
 deleted on 2026-09-06 rather than left as a claim the code did not honour. Deciding
 the flag from the gate's own findings file is unbuilt work, not a lost feature.
 
-Promotion is Tim's decision and this module never takes it on its own: `promote`
+Promotion is the owner's decision and this module never takes it on its own: `promote`
 enforces the precondition and then requires an explicit acknowledgement flag.
 Demotion is the opposite -- it is safety, so `audit --apply` will take it alone and
 write a handoff entry saying what it did.

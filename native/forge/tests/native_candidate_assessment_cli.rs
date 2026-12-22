@@ -64,7 +64,7 @@ fn diff_policy() -> String {
 id='known'
 check='zeta'
 path='src/security/test_unit.rs'
-owner='Tim'
+owner='Owner'
 justification='Specific known fixture finding with measured scope'
 expires=2030-01-20
 "#
@@ -135,7 +135,7 @@ id='fingerprint'
 check='zeta'
 path='src/unrelated.rs'
 fingerprint='{fingerprint}'
-owner='Tim'
+owner='Owner'
 justification='Exact fingerprint fixture that cannot suppress execution errors'
 expires=2030-01-20
 "#

@@ -33,7 +33,7 @@ use super::schema::BlockTypeCounts;
 #[derive(Args)]
 pub struct SampleArgs {
     /// Transcript JSONL file(s) to sample from. The design's five sessions
-    /// live under `/home/tim/.claude/projects/` (found by uuid prefix);
+    /// live under `/home/dev/.claude/projects/` (found by uuid prefix);
     /// subagent transcripts (`agent-*.jsonl`) count as their own sessions.
     pub transcripts: Vec<PathBuf>,
 

@@ -127,9 +127,77 @@ pub fn receipt_dir(common_dir: &Path) -> PathBuf {
     common_dir.join("forge-checks")
 }
 
+/// Start time from a `run-<nanoseconds>-<pid>` name; `None` for anything else.
+fn run_started(name: &str) -> Option<u128> {
+    let (nanos, pid) = name.strip_prefix("run-")?.split_once('-')?;
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    (digits(nanos) && digits(pid))
+        .then(|| nanos.parse().ok())
+        .flatten()
+}
+
+/// Remove the oldest attempts beyond `keep`, never `current`. The caller holds
+/// the exclusive check lock, so no other attempt is being written or verified.
+/// Only real directories with a generated run name are touched.
+pub fn prune_runs(dir: &Path, current: &Path, keep: usize) -> Result<()> {
+    let mut runs = Vec::new();
+    for entry in fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))? {
+        let entry = entry?;
+        let started = entry.file_name().to_str().and_then(run_started);
+        if let Some(started) = started {
+            if entry.file_type()?.is_dir() && entry.path() != current {
+                runs.push((started, entry.path()));
+            }
+        }
+    }
+    runs.sort();
+    let excess = (runs.len() + 1).saturating_sub(keep);
+    for (_, stale) in runs.into_iter().take(excess) {
+        fs::remove_dir_all(&stale).with_context(|| format!("removing {}", stale.display()))?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prune_keeps_the_newest_runs_the_current_one_and_foreign_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        // Different widths: a name sort would call run-9-1 the newest.
+        for run in ["run-9-1", "run-10-1", "run-11-1", "run-12-1"] {
+            fs::create_dir(at(run)).unwrap();
+            fs::write(at(run).join("receipt.json"), b"{}").unwrap();
+        }
+        for foreign in ["run-notes", "run-1-x", "run--1", "other"] {
+            fs::create_dir(at(foreign)).unwrap();
+        }
+        fs::write(at("run-1-1"), b"a file, not a run").unwrap();
+        std::os::unix::fs::symlink(at("other"), at("run-2-1")).unwrap();
+
+        // The current run survives even when its clock reads oldest.
+        prune_runs(dir.path(), &at("run-9-1"), 3).unwrap();
+
+        let mut left: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        let expected = [
+            "other",
+            "run--1",
+            "run-1-1",
+            "run-1-x",
+            "run-11-1",
+            "run-12-1",
+            "run-2-1",
+            "run-9-1",
+            "run-notes",
+        ];
+        assert_eq!(left, expected);
+    }
 
     #[test]
     fn changed_log_invalidates_receipt() {

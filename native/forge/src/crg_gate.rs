@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 const STATE_TTL_SECONDS: u64 = 2 * 24 * 60 * 60;
 
 pub const REMEDY: &str = "Create a narrow governance claim first: \
-make governance-claim CLAIM_PATHS='<paths>' CLAIM_JUSTIFICATION='<why>' \
+forge claim create --justification '<why>' <paths> \
 (CRG_GATE_ENFORCE_WORKTREES=0 disables worktree enforcement fleet-wide).";
 
 pub use forge::repository::checkout_of;
@@ -571,7 +571,7 @@ pub fn verify_bash(
     if !state_path(&dir, &key, "graph-used").is_file() {
         return crate::current_work_guard::hook_response(
             Some(&format!(
-                "BLOCKED: call a code-review-graph MCP tool before writing repo files \
+                "BLOCKED: query the code graph (mcp__forge__code_inspect or code_search, or a code-review-graph tool) before writing repo files \
                  in this session (this command writes {}).",
                 targets
                     .iter()
@@ -661,7 +661,7 @@ pub fn verify(
         state_key(payload).is_some_and(|key| state_path(&dir, &key, "graph-used").is_file());
     if !graph_used {
         return Ok(crate::current_work_guard::hook_response(
-            Some("BLOCKED: call a code-review-graph MCP tool before editing or writing in this session."),
+            Some("BLOCKED: query the code graph (mcp__forge__code_inspect or code_search, or a code-review-graph tool) before editing or writing in this session."),
             protocol,
             None,
         ));
@@ -872,7 +872,7 @@ pub(crate) mod tests {
         assert!(denied["hookSpecificOutput"]["permissionDecisionReason"]
             .as_str()
             .unwrap()
-            .contains("call a code-review-graph MCP tool"));
+            .contains("query the code graph (mcp__forge__code_inspect or code_search, or a code-review-graph tool)"));
         let missing = json!({"session_id": "edit-session", "tool_name": "Write", "tool_input": {}});
         repo.mark_graph_used(&missing);
         let denied = run_edit(&repo, "claude", &missing);
@@ -893,7 +893,7 @@ pub(crate) mod tests {
             .as_str()
             .unwrap();
         assert!(reason.starts_with("BLOCKED: path 'a.py' is held by codex-phase22"));
-        assert!(reason.contains("make governance-claim"));
+        assert!(reason.contains("forge claim create"));
     }
 
     #[test]
@@ -1008,7 +1008,7 @@ pub(crate) mod tests {
         let reason = out["hookSpecificOutput"]["permissionDecisionReason"]
             .as_str()
             .unwrap();
-        assert!(reason.contains("call a code-review-graph MCP tool"));
+        assert!(reason.contains("query the code graph (mcp__forge__code_inspect or code_search, or a code-review-graph tool)"));
     }
 
     #[test]

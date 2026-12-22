@@ -23,8 +23,7 @@ pub const DEFAULT_STEP: u64 = 30_000;
 const CHARS_PER_TOKEN: u64 = 4;
 const MAX_COUNTED_CHARS: usize = 4_000_000;
 
-pub const ADVICE: &str =
-    "Prefer locate_tool / ast_context_tool / symbol_source_tool / query_graph, \
+pub const ADVICE: &str = "Prefer `forge code context` / `forge code inspect`, \
      Read with offset+limit, or delegate bulk reading to a subagent.";
 
 /// `crg_gate._state_dir`: the gate's state directory. Unlike `crg_gate.rs`'s
@@ -315,7 +314,7 @@ pub(crate) mod tests {
             .as_str()
             .unwrap();
         assert!(line.starts_with("READ BUDGET: 30,901 tokens pulled into context via Read this session (crossed 30,000)."), "{line}");
-        assert!(line.contains("query_graph"));
+        assert!(line.contains("forge code context"));
         // The ledger now holds the new total.
         assert_eq!(
             std::fs::read_to_string(dir.join(format!("{key}.read-tokens"))).unwrap(),

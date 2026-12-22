@@ -112,17 +112,18 @@ pub fn hook_output(payload: &Value) -> Result<Value> {
     }
     let name = path.file_name().unwrap_or_default().to_string_lossy();
     let tokens = comma(bytes / 4);
-    let symbol = if suffix == "py" {
-        "symbol=<name>"
-    } else {
-        "no symbol"
+    let advice = match suffix {
+        "py" | "rs" => {
+            "Run `forge code context <path>` for signatures, `forge code inspect \
+             --symbol <name> <path>` to locate one definition, or "
+        }
+        "sh" => "",
+        _ => "Run `forge code inspect --symbol <name> <path>` to locate one definition, or ",
     };
     let reason = format!(
         "PRE-READ DENIED: {name} is {lines} lines (~{tokens} tokens); whole-file \
-         Read of a code file >= {THRESHOLD_LINES} lines is not allowed (KB-OPS-CTX-01). \
-         Use mcp__code-review-graph__ast_context_tool(file_path=..., {symbol}) for signatures+callers, \
-         symbol_source_tool for one definition, query_graph(file_summary) for the node \
-         list, or Read with offset/limit for the slice you will edit."
+         Read of a code file >= {THRESHOLD_LINES} lines is not allowed. \
+         {advice}Read with offset/limit for the slice you will edit."
     );
     Ok(json!({"hookSpecificOutput": {
         "hookEventName": "PreToolUse",

@@ -444,7 +444,7 @@ fn rust_source_has_tests(source: &str) -> Result<bool, String> {
     }
 }
 
-const SURVIVOR_BASELINE_NOTE: &str = "Empty and unrecorded. The FIRST engine run writes this list itself and flips survivor_baseline_recorded to true; every later run is scored against it, so a survivor that appears afterwards is a test that stopped defending its code. No agent ever writes this field -- hand-authored baselines are forbidden (KB-MUT-02), and an unrecorded baseline is why a fresh campaign used to be red on every run.";
+const SURVIVOR_BASELINE_NOTE: &str = "Empty and unrecorded. The FIRST engine run writes this list itself and flips survivor_baseline_recorded to true; every later run is scored against it, so a survivor that appears afterwards is a test that stopped defending its code. No agent ever writes this field -- hand-authored baselines are forbidden, and an unrecorded baseline is why a fresh campaign used to be red on every run.";
 
 fn fest_manifest(
     subject: &PySubject,

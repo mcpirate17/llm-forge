@@ -18,6 +18,8 @@ use crate::local_check_receipt::{self as evidence, Receipt, StepRecord, Verdict}
 
 const POLICY_PATH: &str = ".forge/local-check.toml";
 const DEFAULT_BASE_REF: &str = "origin/main";
+/// Attempts whose receipt and logs stay on disk, the current one included.
+const KEPT_RUNS: usize = 5;
 
 #[path = "local_check_preview.rs"]
 mod preview_command;
@@ -601,6 +603,7 @@ pub fn run(args: CheckArgs) -> Result<u8> {
             .context("run dir has no name")?
             .as_encoded_bytes(),
     )?;
+    evidence::prune_runs(&evidence::receipt_dir(&common), &dir, KEPT_RUNS)?;
     println!(
         "forge check: {} at {} against {} ({})",
         before.head, before.tree, base_ref, before.base_sha

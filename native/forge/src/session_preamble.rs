@@ -45,7 +45,7 @@ pub fn compact_state(state: &ActiveState, repo: &Path) -> Result<String> {
         }
     ));
     lines.push(format!(
-        "CLAIMS: {} active. Inspect with `make governance-claims`.",
+        "CLAIMS: {} active. Inspect with `forge claim list`.",
         state.active_claims.len()
     ));
     lines.push(workspace_hygiene::exposure_line(repo));
@@ -230,7 +230,7 @@ mod tests {
         assert_eq!(lines[2], "MANDATES: KB-1, KB-2");
         assert_eq!(
             lines[3],
-            "CLAIMS: 0 active. Inspect with `make governance-claims`."
+            "CLAIMS: 0 active. Inspect with `forge claim list`."
         );
         assert!(
             lines[4].starts_with("EXPOSED: unavailable ("),

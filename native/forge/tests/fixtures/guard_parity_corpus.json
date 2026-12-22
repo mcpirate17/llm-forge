@@ -11,7 +11,7 @@
   "git clean --force",
   "git clean --dry-run",
   "rm -rf /",
-  "rm -rf /home/tim/stuff",
+  "rm -rf /home/dev/stuff",
   "rm -rf ~/important",
   "rm -r ../sibling",
   "rm -rf ./build",

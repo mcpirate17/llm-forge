@@ -17,8 +17,8 @@ pub const DENY_REASON: &str =
     "BLOCKED: local AI is clerical-only and has zero approval authority. Local \
 models may handle notes, summaries, organization, or compaction, but may never \
 approve, authorize, sign off, promote, launch, resume, or continue work or \
-runs. Use Tim or a runtime-verified frontier model where policy permits; \
-multi-hour training still requires Tim's explicit approval.";
+runs. Use the user or a runtime-verified frontier model where policy permits; \
+multi-hour training still requires the user's explicit approval.";
 
 pub const UNCLASSIFIED_REASON: &str =
     "BLOCKED: local generative inference requires an explicit clerical task class. \
@@ -31,8 +31,8 @@ summaries, organization, and compaction. You have zero authority to approve, \
 authorize, sign off, promote, launch, resume, continue, or otherwise permit \
 work, experiments, evaluations, optimizer steps, GPU use, or training runs. \
 Never provide a go/no-go or approval verdict. If asked for one, refuse and say \
-that Tim or a runtime-verified frontier model is required; multi-hour runs \
-still require Tim's explicit approval.";
+that the user or a runtime-verified frontier model is required; multi-hour runs \
+still require the user's explicit approval.";
 
 const ALLOWED_LOCAL_TASKS: [&str; 4] = ["notes", "summary", "organization", "compaction"];
 const SHELL_OPERATORS: [&str; 5] = [";", "&", "&&", "|", "||"];
