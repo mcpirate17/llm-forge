@@ -8,9 +8,12 @@ profiler.
 
 Read every number with these limits:
 
-- No measurement here has been repeated on current `main`.
-- The host was a shared, warm AMD Ryzen 9 9950X3D workstation. Nothing here is
-  a cold-start or isolated-host result.
+- The hook delays and code view sizes were taken on Forge 0.8.21 at `2a3968f`.
+  The two agent trials ran on clones at `e68564d`, a commit that is not
+  published. No other row has been repeated on current `main`.
+- The older rows come from a shared, warm AMD Ryzen 9 9950X3D workstation. The
+  0.8.21 receipt records a load average of 0.43 and no hardware. Nothing here
+  is a cold-start or isolated-host result.
 - Each row names its commit and the file that holds the raw values. A row with
   no receipt file says so.
 
@@ -19,11 +22,19 @@ Read every number with these limits:
 Each line names the table that backs it. Slower results are listed with the
 faster ones.
 
-- **Less hook time per tool call.** All Bash PreToolUse hooks went from 44 ms to
-  1 ms median; PostToolUse after Read from 52.5 ms to 0.66 ms; after Edit from
-  55 ms to 41 ms. This is less overhead from Forge itself, not a saving against
-  running without hooks. See [Cost added to every tool call](#cost-added-to-every-tool-call);
-  no receipt file.
+- **A hook adds 1.4 to 2.6 ms to a tool call** on Forge 0.8.21 (median). Against
+  the Python hooks it replaced, all Bash PreToolUse hooks went from 44 ms to
+  1 ms and PostToolUse after Read from 52.5 ms to 0.66 ms; after Edit only
+  from 55 ms to 41 ms, an old figure that has not been repeated. See
+  [Cost added to every tool call](#cost-added-to-every-tool-call).
+- **No saving shown for a whole agent task.** On six code-reading questions,
+  agents told to use `forge code context` were as correct as agents without
+  Forge, at about the same cost and with more turns. Output trimming made no
+  measurable difference. See [Agent trials](#agent-trials).
+- **Code views are about a fifth of a large file and half of a small one.**
+  `forge code context` returns 20% of the bytes of files of 8 kB and up, and
+  53% under 2 kB, where 21 of 100 views were no smaller than the file. See
+  [Context an agent does not have to read](#context-an-agent-does-not-have-to-read).
 - **Fewer tokens for a signature question.** One function's signatures in place
   of the whole file: 2,455 → 383 tokens (84.4% fewer). See
   [Context an agent does not have to read](#context-an-agent-does-not-have-to-read).
@@ -46,8 +57,8 @@ faster ones.
 - **Session cost is yours to measure.** `forge ledger audit` compares your
   own sessions with a baseline you record; this page holds no figures for it.
   See [Session cost on your own project](#session-cost-on-your-own-project).
-- **Unmeasured:** a faster or cheaper agent task overall; see
-  [Not measured](#not-measured).
+- **Unmeasured:** agent tasks that edit code, and long build or test sessions;
+  see [Not measured](#not-measured).
 
 ## Cost added to every tool call
 
@@ -66,7 +77,23 @@ interpreter start per call.
 
 Rows 2 to 6 are recorded in their merge commit messages, row 1 only in its pull
 request description; no receipt file exists. They compare the old and new hook
-path, not hooks on against hooks off.
+path, not hooks on against hooks off, and none has been repeated.
+
+The delay each hook adds on Forge 0.8.21 at `2a3968f`, from
+[user-value](../research/performance/user-value.json):
+
+| Hook call | Median | p95 |
+| --- | ---: | ---: |
+| PreToolUse, Read | 1.4 ms | 1.5 ms |
+| PreToolUse, Edit | 1.4 ms | 1.5 ms |
+| PreToolUse, Bash `git status --short` | 2.2 ms | 2.3 ms |
+| PostToolUse, Bash with no output | 1.5 ms | 1.7 ms |
+| PostToolUse, Bash with 200 kB of output (trimmed) | 2.6 ms | 2.8 ms |
+
+Each figure is the wall time of one `forge hook` process: 200 timed calls after
+3 warmups, in warn mode with the full handler set (not `--standalone`). It is the
+cost per call against running with no hooks. PostToolUse after an Edit was not
+timed on this build.
 
 ## Cost of one Forge call
 
@@ -104,6 +131,21 @@ in [search](search.md).
 | Code search over a built index, 24 labelled queries | warm p50 0.461 ms (BM25), 0.476 ms (hybrid exact), 0.498 ms (hybrid HNSW); 144 of 144 retrievals completed | `6630b37` | [native-retrieval-6630b37](benchmarks/native-retrieval-6630b37.json) |
 | Building that index | 1,413.8 s (23.6 minutes) of embedding and refresh; 239,087 embedding input tokens | `6630b37` | same file |
 
+Code view sizes, in bytes and not tokens, over the 1,413 tracked `.py` and `.rs`
+files of this repository outside `fixtures/`, from
+[user-value](../research/performance/user-value.json) at `2a3968f`:
+
+| File size | Files | `code context` | No smaller than the file | `code fold` | No smaller than the file |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Under 2 kB | 100 | 53% | 21 | 50% | 20 |
+| 2 to 8 kB | 564 | 27% | 1 | 29% | 1 |
+| 8 to 20 kB | 583 | 20% | 1 | 23% | 1 |
+| 20 kB and up | 166 | 20% | 0 | 24% | 1 |
+
+Each percentage is the total output for the group divided by the total size of
+its files (`code context --no-graph`, `code fold --max-bytes 1000000`). A view
+of a file under 2 kB saves little, and one in five saves nothing.
+
 **Retrieval method.** The corpus was 25 labelled files plus 100 distractor
 files: 333 chunks, 996,263 source bytes. The 24 queries, eight of them spanning
 several modules, were frozen before any retrieval. An agent wrote the labels
@@ -123,6 +165,45 @@ HNSW top-ten recall against exact cosine search was 1.0 for every query. Hybrid
 search found more files but lost one cross-module span hit, so this fixture
 shows no general quality gain. Index building dominates the run: 1,413.823 s
 over 167 refresh batches, against 2.923 s for the 24 query embeddings.
+
+## Agent trials
+
+Two trials ran Claude Code (Sonnet 5.6) on six code-reading questions about
+this repository, three runs per question and setup, 18 sessions per setup. Each
+question asks for one final `ANSWER:` line, and the receipt records whether it
+was correct. Cost is in US dollars; input tokens include cached input.
+
+| Setup | Correct | Cost | Turns | Input tokens | Change from plain (95% interval) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Plain: Read, Grep, Glob and Bash, no Forge | 18/18 | $1.60 | 103 | 1.42M | |
+| Forge hooks in warn mode; CLAUDE.md says to run `forge code context` before reading a file | 18/18 | $1.69 | 135 | 1.60M | `forge code` used in 0 of 18 sessions. Cost 6% higher (9% lower to 25% higher); turns up 31% (13% to 52%); input tokens up 13% (2% lower to 31% higher) |
+| The same, with the instruction also in the question | 18/18 | $1.50 | 143 | 1.93M | `forge code` used in 18 of 18 sessions, 46 calls. Cost 6% lower (20% lower to 11% higher); turns up 39% (16% to 65%); input tokens up 36% (14% to 63%) |
+
+Raw values: [agent-trial-code-questions](../research/performance/agent-trial-code-questions.json).
+No saving is shown: the cost interval spans zero, and turns and input tokens
+rose. The setup that never ran `forge code` also took more turns, so the
+command alone does not explain the extra turns. Limits: the setups ran one
+after another, not interleaved; question 1 was reworded and re-run in every
+setup; `AGENTS.md` was removed from every clone; an earlier setup whose hook
+approved commands automatically is excluded.
+
+| Setup | Correct | Cost | Turns | Input tokens | Change from plain (95% interval) |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Plain, no Forge | 18/18 | $1.54 | 127 | 1.36M | |
+| Plain plus Forge's PostToolUse hook, which trims long output | 18/18 | $1.53 | 130 | 1.36M | 6 of 112 tool results trimmed. Cost 1% lower (10% lower to 11% higher); turns up 2% (8% lower to 14% higher); input tokens up 1% (12% lower to 15% higher) |
+
+Raw values: [agent-trial-output-trimming](../research/performance/agent-trial-output-trimming.json).
+No measurable difference: output seldom reached the limit in these short
+sessions. The setups were interleaved, four sessions at a time. The file does
+not record the Forge build.
+
+The two plain setups answered the same questions in 103 and 127 turns, so
+run-to-run spread is large next to every difference above.
+
+Replaying the Bash results of one long recorded session through the trimming
+hook trimmed 154 of 655 and cut their text from 3,556,557 to 1,975,185 bytes,
+44% less ([user-value](../research/performance/user-value.json)). This is an
+upper limit from one session: an agent can open the saved full output again.
 
 ## Rust port against the Python it replaced
 
@@ -192,12 +273,16 @@ than its baseline by more than the tolerance; that is what the
 
 ## Not measured
 
-- **An agent task with Forge against the same task without it:** same model,
-  budget and repository, with verified patches, wall time and provider usage.
-  Until this exists, lower task cost and better outcomes are hypotheses.
-- **Hooks on against hooks off** over a matched sequence of tool calls.
-- **Provider tokens or dollars saved.** Only supplied-text token counts exist.
-- **Concurrent MCP calls**, and whether a real coding client picks the Forge
+- **An agent task that edits code, with Forge and without it:** same model,
+  budget and repository, with verified patches and wall time. Only short
+  code-reading questions are measured ([Agent trials](#agent-trials)), and they
+  show no saving. Lower task cost and better outcomes remain hypotheses.
+- **Long build or test sessions**, where output trimming would apply most.
+- **Hooks on against hooks off over a whole session.** The delay per call is
+  measured, and one trial ran with only the trimming hook. PostToolUse after
+  an Edit has not been timed on a current build.
+- **Provider tokens or dollars saved** outside the two trials, which show none.
+- **Concurrent MCP calls**, and whether a real coding client picks a Forge MCP
   tool when it is offered.
 - **Cold start** on a machine with empty file caches.
 - **Fewer stale-source edits** from hash-checked editing, and fewer lost

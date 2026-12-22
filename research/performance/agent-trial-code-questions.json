@@ -1,0 +1,148 @@
+{
+ "schema": "forge-agent-trial-v1",
+ "model": "claude-sonnet-5-6",
+ "repository_commit": "e68564d5a2345a3a7bddd5e0e2feb374c456a741",
+ "questions": [
+  "In this repository (native/forge/src), how does Forge decide which files a Bash command writes to? Name the production functions outside write_targets.rs, tests excluded, that directly call write_targets.rs's absolute_write_targets, repo_write_targets or repo_write_targets_from. End with one line: ANSWER: comma-separated file.rs::function",
+  "In native/forge/src/crg_gate.rs, explain how the gate's state directory is chosen and which leftover files are removed and when. End with one line: ANSWER: the three environment variables consulted for the directory in order, then the age limit in seconds, all comma-separated",
+  "In this repository, with FORGE_MODE=warn, some Bash commands are still denied. Trace the path from the PreToolUse dispatch to that decision. End with one line: ANSWER: comma-separated names of the function that applies the mode, the function that decides a command still blocks, and the function that turns other denials into advice",
+  "In native/forge/src/ownership.rs, explain when a claim is considered active, and how a touch changes that. End with one line: ANSWER: the maximum lifetime in hours a claim record may declare, then the maximum hours a claim can stay active, then the name of the function that computes the deadline a claim can never outlast",
+  "In this repository, explain how old `forge check` run folders get cleaned up, including which folders are never removed. End with one line: ANSWER: the function that removes them, the file it is called from, the number of runs kept",
+  "In native/forge/src/write_targets.rs, give a short overview of how the file is organised and what each top-level pub function is for. End with one line: ANSWER: comma-separated names of all top-level pub functions"
+ ],
+ "setups": {
+  "plain": "Claude Code with Read, Grep, Glob and Bash; no Forge.",
+  "forge-instruction-in-claude-md": "Same tools, Forge hooks in warn mode, and the instruction as the only CLAUDE.md content.",
+  "forge-instruction-in-question": "As above, with the instruction also appended to the question."
+ },
+ "instruction": "Before you read any .rs or .py file, run `forge code context FILE` (signatures without bodies), or `forge code context FILE --symbol NAME` for one definition. Read only the line ranges you still need afterwards.",
+ "limits": [
+  "Code-reading questions about one repository; no edits.",
+  "The clones were at an unpublished commit of the change that made warn mode advisory; it is not on GitHub.",
+  "AGENTS.md was removed from every clone so only the tested instruction differed.",
+  "Question 1 was reworded because its first wording was ambiguous, then re-run in every setup.",
+  "An earlier Forge setup is excluded: its hook approved commands automatically, which changed the comparison.",
+  "Setups ran one after another, not interleaved. Input tokens include cached input."
+ ],
+ "totals": {
+  "plain": {
+   "sessions": 18,
+   "correct": 18,
+   "cost_usd": 1.6,
+   "turns": 103,
+   "input_tokens": 1418312,
+   "output_tokens": 32806,
+   "refused_calls": 6,
+   "forge_code_calls": 0,
+   "sessions_using_forge_code": 0
+  },
+  "forge-instruction-in-claude-md": {
+   "sessions": 18,
+   "correct": 18,
+   "cost_usd": 1.69,
+   "turns": 135,
+   "input_tokens": 1599084,
+   "output_tokens": 38544,
+   "refused_calls": 5,
+   "forge_code_calls": 0,
+   "sessions_using_forge_code": 0
+  },
+  "forge-instruction-in-question": {
+   "sessions": 18,
+   "correct": 18,
+   "cost_usd": 1.5,
+   "turns": 143,
+   "input_tokens": 1929781,
+   "output_tokens": 36511,
+   "refused_calls": 9,
+   "forge_code_calls": 46,
+   "sessions_using_forge_code": 18
+  }
+ },
+ "percent_change_from_plain_95pc_interval": {
+  "forge-instruction-in-claude-md": {
+   "cost_usd": [
+    -9,
+    25
+   ],
+   "turns": [
+    13,
+    52
+   ],
+   "input_tokens": [
+    -2,
+    31
+   ]
+  },
+  "forge-instruction-in-question": {
+   "cost_usd": [
+    -20,
+    11
+   ],
+   "turns": [
+    16,
+    65
+   ],
+   "input_tokens": [
+    14,
+    63
+   ]
+  }
+ },
+ "sessions": [
+  {"setup": "plain", "question": 1, "run": 1, "correct": true, "cost_usd": 0.0856, "turns": 4, "input_tokens": 54905, "output_tokens": 1912, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "plain", "question": 1, "run": 2, "correct": true, "cost_usd": 0.07838, "turns": 4, "input_tokens": 60992, "output_tokens": 1865, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "plain", "question": 1, "run": 3, "correct": true, "cost_usd": 0.15536, "turns": 9, "input_tokens": 95871, "output_tokens": 2923, "refused_calls": 1, "forge_code_calls": 0},
+  {"setup": "plain", "question": 2, "run": 1, "correct": true, "cost_usd": 0.10618, "turns": 3, "input_tokens": 67545, "output_tokens": 1124, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "plain", "question": 2, "run": 2, "correct": true, "cost_usd": 0.04237, "turns": 4, "input_tokens": 34521, "output_tokens": 1370, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "plain", "question": 2, "run": 3, "correct": true, "cost_usd": 0.09657, "turns": 2, "input_tokens": 37677, "output_tokens": 1217, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "plain", "question": 3, "run": 1, "correct": true, "cost_usd": 0.10476, "turns": 7, "input_tokens": 88340, "output_tokens": 1914, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "plain", "question": 3, "run": 2, "correct": true, "cost_usd": 0.06666, "turns": 6, "input_tokens": 56062, "output_tokens": 1671, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "plain", "question": 3, "run": 3, "correct": true, "cost_usd": 0.09621, "turns": 6, "input_tokens": 110439, "output_tokens": 1600, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "plain", "question": 4, "run": 1, "correct": true, "cost_usd": 0.07955, "turns": 9, "input_tokens": 66011, "output_tokens": 2273, "refused_calls": 1, "forge_code_calls": 0},
+  {"setup": "plain", "question": 4, "run": 2, "correct": true, "cost_usd": 0.08858, "turns": 4, "input_tokens": 79250, "output_tokens": 1620, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "plain", "question": 4, "run": 3, "correct": true, "cost_usd": 0.01565, "turns": 2, "input_tokens": 30390, "output_tokens": 1260, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "plain", "question": 5, "run": 1, "correct": true, "cost_usd": 0.15321, "turns": 10, "input_tokens": 172992, "output_tokens": 2448, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "plain", "question": 5, "run": 2, "correct": true, "cost_usd": 0.09748, "turns": 10, "input_tokens": 121150, "output_tokens": 2690, "refused_calls": 1, "forge_code_calls": 0},
+  {"setup": "plain", "question": 5, "run": 3, "correct": true, "cost_usd": 0.13509, "turns": 14, "input_tokens": 219432, "output_tokens": 2875, "refused_calls": 2, "forge_code_calls": 0},
+  {"setup": "plain", "question": 6, "run": 1, "correct": true, "cost_usd": 0.10072, "turns": 3, "input_tokens": 45655, "output_tokens": 1331, "refused_calls": 1, "forge_code_calls": 0},
+  {"setup": "plain", "question": 6, "run": 2, "correct": true, "cost_usd": 0.05207, "turns": 3, "input_tokens": 39154, "output_tokens": 1320, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "plain", "question": 6, "run": 3, "correct": true, "cost_usd": 0.04771, "turns": 3, "input_tokens": 37926, "output_tokens": 1393, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "forge-instruction-in-claude-md", "question": 1, "run": 1, "correct": true, "cost_usd": 0.1511, "turns": 14, "input_tokens": 96374, "output_tokens": 3896, "refused_calls": 1, "forge_code_calls": 0},
+  {"setup": "forge-instruction-in-claude-md", "question": 1, "run": 2, "correct": true, "cost_usd": 0.14, "turns": 11, "input_tokens": 106059, "output_tokens": 2915, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "forge-instruction-in-claude-md", "question": 1, "run": 3, "correct": true, "cost_usd": 0.10131, "turns": 14, "input_tokens": 128598, "output_tokens": 3653, "refused_calls": 1, "forge_code_calls": 0},
+  {"setup": "forge-instruction-in-claude-md", "question": 2, "run": 1, "correct": true, "cost_usd": 0.07825, "turns": 5, "input_tokens": 55738, "output_tokens": 1779, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "forge-instruction-in-claude-md", "question": 2, "run": 2, "correct": true, "cost_usd": 0.05164, "turns": 5, "input_tokens": 34995, "output_tokens": 1661, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "forge-instruction-in-claude-md", "question": 2, "run": 3, "correct": true, "cost_usd": 0.06532, "turns": 7, "input_tokens": 55343, "output_tokens": 1982, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "forge-instruction-in-claude-md", "question": 3, "run": 1, "correct": true, "cost_usd": 0.1025, "turns": 8, "input_tokens": 85206, "output_tokens": 1764, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "forge-instruction-in-claude-md", "question": 3, "run": 2, "correct": true, "cost_usd": 0.08703, "turns": 9, "input_tokens": 95791, "output_tokens": 2016, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "forge-instruction-in-claude-md", "question": 3, "run": 3, "correct": true, "cost_usd": 0.11085, "turns": 9, "input_tokens": 98878, "output_tokens": 1845, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "forge-instruction-in-claude-md", "question": 4, "run": 1, "correct": true, "cost_usd": 0.08912, "turns": 6, "input_tokens": 76067, "output_tokens": 1975, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "forge-instruction-in-claude-md", "question": 4, "run": 2, "correct": true, "cost_usd": 0.09318, "turns": 8, "input_tokens": 92827, "output_tokens": 2087, "refused_calls": 1, "forge_code_calls": 0},
+  {"setup": "forge-instruction-in-claude-md", "question": 4, "run": 3, "correct": true, "cost_usd": 0.07163, "turns": 5, "input_tokens": 78821, "output_tokens": 1507, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "forge-instruction-in-claude-md", "question": 5, "run": 1, "correct": true, "cost_usd": 0.16454, "turns": 8, "input_tokens": 185611, "output_tokens": 2572, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "forge-instruction-in-claude-md", "question": 5, "run": 2, "correct": true, "cost_usd": 0.12358, "turns": 9, "input_tokens": 157408, "output_tokens": 2925, "refused_calls": 1, "forge_code_calls": 0},
+  {"setup": "forge-instruction-in-claude-md", "question": 5, "run": 3, "correct": true, "cost_usd": 0.11535, "turns": 8, "input_tokens": 142200, "output_tokens": 2069, "refused_calls": 1, "forge_code_calls": 0},
+  {"setup": "forge-instruction-in-claude-md", "question": 6, "run": 1, "correct": true, "cost_usd": 0.06184, "turns": 3, "input_tokens": 38173, "output_tokens": 1313, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "forge-instruction-in-claude-md", "question": 6, "run": 2, "correct": true, "cost_usd": 0.04202, "turns": 3, "input_tokens": 35546, "output_tokens": 1304, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "forge-instruction-in-claude-md", "question": 6, "run": 3, "correct": true, "cost_usd": 0.04138, "turns": 3, "input_tokens": 35449, "output_tokens": 1281, "refused_calls": 0, "forge_code_calls": 0},
+  {"setup": "forge-instruction-in-question", "question": 1, "run": 1, "correct": true, "cost_usd": 0.10973, "turns": 7, "input_tokens": 105087, "output_tokens": 2254, "refused_calls": 1, "forge_code_calls": 5},
+  {"setup": "forge-instruction-in-question", "question": 1, "run": 2, "correct": true, "cost_usd": 0.15515, "turns": 16, "input_tokens": 219593, "output_tokens": 3529, "refused_calls": 1, "forge_code_calls": 7},
+  {"setup": "forge-instruction-in-question", "question": 1, "run": 3, "correct": true, "cost_usd": 0.13155, "turns": 12, "input_tokens": 143185, "output_tokens": 3039, "refused_calls": 1, "forge_code_calls": 4},
+  {"setup": "forge-instruction-in-question", "question": 2, "run": 1, "correct": true, "cost_usd": 0.07064, "turns": 6, "input_tokens": 68531, "output_tokens": 1742, "refused_calls": 1, "forge_code_calls": 3},
+  {"setup": "forge-instruction-in-question", "question": 2, "run": 2, "correct": true, "cost_usd": 0.08156, "turns": 9, "input_tokens": 105968, "output_tokens": 2179, "refused_calls": 1, "forge_code_calls": 3},
+  {"setup": "forge-instruction-in-question", "question": 2, "run": 3, "correct": true, "cost_usd": 0.05581, "turns": 6, "input_tokens": 81184, "output_tokens": 1398, "refused_calls": 1, "forge_code_calls": 2},
+  {"setup": "forge-instruction-in-question", "question": 3, "run": 1, "correct": true, "cost_usd": 0.1028, "turns": 9, "input_tokens": 156516, "output_tokens": 2072, "refused_calls": 0, "forge_code_calls": 2},
+  {"setup": "forge-instruction-in-question", "question": 3, "run": 2, "correct": true, "cost_usd": 0.06326, "turns": 8, "input_tokens": 93940, "output_tokens": 1852, "refused_calls": 1, "forge_code_calls": 3},
+  {"setup": "forge-instruction-in-question", "question": 3, "run": 3, "correct": true, "cost_usd": 0.08175, "turns": 8, "input_tokens": 124742, "output_tokens": 1851, "refused_calls": 0, "forge_code_calls": 3},
+  {"setup": "forge-instruction-in-question", "question": 4, "run": 1, "correct": true, "cost_usd": 0.09228, "turns": 9, "input_tokens": 98078, "output_tokens": 2300, "refused_calls": 0, "forge_code_calls": 1},
+  {"setup": "forge-instruction-in-question", "question": 4, "run": 2, "correct": true, "cost_usd": 0.07441, "turns": 8, "input_tokens": 91607, "output_tokens": 2067, "refused_calls": 0, "forge_code_calls": 1},
+  {"setup": "forge-instruction-in-question", "question": 4, "run": 3, "correct": true, "cost_usd": 0.09242, "turns": 9, "input_tokens": 118181, "output_tokens": 2344, "refused_calls": 0, "forge_code_calls": 1},
+  {"setup": "forge-instruction-in-question", "question": 5, "run": 1, "correct": true, "cost_usd": 0.07639, "turns": 9, "input_tokens": 112296, "output_tokens": 2058, "refused_calls": 1, "forge_code_calls": 4},
+  {"setup": "forge-instruction-in-question", "question": 5, "run": 2, "correct": true, "cost_usd": 0.13003, "turns": 9, "input_tokens": 185220, "output_tokens": 2344, "refused_calls": 0, "forge_code_calls": 2},
+  {"setup": "forge-instruction-in-question", "question": 5, "run": 3, "correct": true, "cost_usd": 0.10752, "turns": 12, "input_tokens": 160319, "output_tokens": 2592, "refused_calls": 1, "forge_code_calls": 2},
+  {"setup": "forge-instruction-in-question", "question": 6, "run": 1, "correct": true, "cost_usd": 0.0353, "turns": 2, "input_tokens": 21778, "output_tokens": 972, "refused_calls": 0, "forge_code_calls": 1},
+  {"setup": "forge-instruction-in-question", "question": 6, "run": 2, "correct": true, "cost_usd": 0.03033, "turns": 2, "input_tokens": 21778, "output_tokens": 993, "refused_calls": 0, "forge_code_calls": 1},
+  {"setup": "forge-instruction-in-question", "question": 6, "run": 3, "correct": true, "cost_usd": 0.01144, "turns": 2, "input_tokens": 21778, "output_tokens": 925, "refused_calls": 0, "forge_code_calls": 1}
+ ]
+}

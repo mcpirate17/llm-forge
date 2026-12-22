@@ -115,6 +115,19 @@ There are useful measurements, with specific limits:
   for the full file: 84.4% fewer tokens, including the complete JSON response,
   under a pinned GPT-2 tokenizer. It omits function bodies and does not establish
   task quality or time saved. [Measured benefits](docs/performance.md)
+- Across this repository's source files, `forge code context` returns **20% of
+  the bytes** of files of 8 kB and up, and 53% of files under 2 kB, where one
+  view in five is no smaller than the file.
+- **No saving is shown for a whole agent task.** On six code-reading questions
+  (Sonnet 5.6, three runs each), agents told in the question to use
+  `forge code context` were 18 of 18 correct, as were agents without Forge.
+  Cost was 6% lower (95% interval: 20% lower to 11% higher), with 39% more
+  turns and 36% more input tokens. The same instruction in `CLAUDE.md` alone
+  was followed in 0 of 18 sessions. Output trimming made no measurable
+  difference to cost. Tasks that edit code are not measured.
+  [Agent trials](docs/performance.md#agent-trials)
+- A hook adds **1.4 to 2.6 ms** to each tool call (median, Forge 0.8.21).
+  [Hook cost](docs/performance.md#cost-added-to-every-tool-call)
 - One context fixture went from **57,430 input tokens to 3,277 rendered tokens**,
   with a separate 512-token reserve. That is 94.3% less rendered text under its
   pinned tokenizer, after dropping 29 old groups; downstream task quality was
@@ -127,9 +140,10 @@ There are useful measurements, with specific limits:
   measurements. They do not establish a whole-agent speedup.
   [Performance evidence](docs/performance.md)
 
-A general “Rust is X times faster,” prompt-cost saving or task-time saving is not
-established. The [performance page](docs/performance.md) separates evidence from what
-has not been measured.
+A general “Rust is X times faster” or task-time saving is not established, and
+the agent trials run so far show no cost saving. The
+[performance page](docs/performance.md) separates evidence from what has not
+been measured.
 
 ## Choose the next workflow
 
