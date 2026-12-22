@@ -400,15 +400,10 @@ fn crg_refresh_report_pre_outcome(payload: &Value) -> HookOutcome {
 }
 
 /// The generic `PreToolUse` answer (Grep, Glob, WebFetch, TodoWrite, Task,
-/// ...), also used by standalone for remaining residual tools: under
-/// `--takeover` the host's Python `PreToolUse` entry is narrowed away from
-/// `.*` down to the edit/graph residual
-/// (`Edit|Write|NotebookEdit|mcp__code[-_]review[-_]graph__.*`), so
-/// Python no longer sees these calls at all even though
-/// `crg_refresh_report_pre`'s own matcher is `.*` and would otherwise fire
-/// for every one of them. Running it here, alone, is what keeps a staged
-/// refresh-failure report from being silently dropped for exactly the tools
-/// the narrowed Python entry no longer covers.
+/// ...), also used by standalone for tools no other branch handles. Under
+/// `--takeover` the host's Python `PreToolUse` entry is removed, so running
+/// `crg_refresh_report_pre` (matcher `.*`) here is what keeps a staged
+/// refresh-failure report from being silently dropped for these tools.
 pub fn run_generic_pretooluse_fully_native(payload: &Value) -> Value {
     merge::merge("PreToolUse", &[crg_refresh_report_pre_outcome(payload)])
 }

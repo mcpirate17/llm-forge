@@ -324,12 +324,6 @@ pub(crate) fn install(args: &InstallArgs) -> Result<u8> {
                 takeover::EventOutcome::Kept { missing } => {
                     format!("kept python: {event} (missing: {})", missing.join(", "))
                 }
-                takeover::EventOutcome::Narrowed { matcher } => {
-                    format!("narrowed python: {event} .* -> {matcher}")
-                }
-                takeover::EventOutcome::AlreadyNarrowed { matcher } => {
-                    format!("already narrowed: {event} (python: {matcher})")
-                }
                 takeover::EventOutcome::NoPythonEntry => {
                     format!("no python entry: {event}")
                 }
