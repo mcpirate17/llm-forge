@@ -315,7 +315,7 @@ on `PASS` or `RATCHET_HELD` and 1 otherwise. If *every* row across
 tables; `task_dispatch` is not part of this check, see `audit.rs`'s module
 doc) is zero, the command fails loud: exit `3`, nothing written, `--record`
 included. `--record` is the only way the baseline file
-(`ledger/cost_budget_baseline.json`, tracked) changes; a metric with no data
+(`ledger/cost_budget_baseline.json`) changes; a metric with no data
 at record time is written as an explicit `null` (one stderr line naming it
 as debt) rather than recorded as `0` or omitted, so every one of the five
 names is always a key in `metrics`. The file also carries `recorded_utc`,
@@ -334,6 +334,11 @@ command error (for example an invalid host, unreadable ledger or malformed
 baseline) remains a refusal and does not become a passing gate result. Gate
 uses the same budget defaults and window options as `audit`, but does not roll
 transcripts up implicitly.
+
+In candidate review the gate reads the baseline from the commit under review,
+so it compares only when your project tracks the file. It holds one operator's
+usage: track it when one person or team shares the numbers, and otherwise
+ignore it and run `audit` locally. This repository ignores it.
 
 ## `forge ledger prune` (step 6)
 

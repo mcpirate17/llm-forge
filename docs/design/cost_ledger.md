@@ -172,8 +172,8 @@ come from the exported candidate tree so an uncommitted edit can't change
 the verdict. A new phase, `cost-budget-audit`, joins the native candidate
 gate beside the mutation phases.
 
-As built, the baseline is one tracked file,
-`ledger/cost_budget_baseline.json`, read from the candidate tree
+As built, the baseline is one file, `ledger/cost_budget_baseline.json`, read
+from the candidate tree when the project tracks it
 (`native/forge/src/candidate_gate_budget.rs`); the gate fails only on a
 measured `REGRESSION`, and reports `NO_DATA` and `NO_BASELINE` as unmeasured
 rather than refusing. Two more metrics, `cap_breach_rate` and
