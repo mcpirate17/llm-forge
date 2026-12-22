@@ -1,7 +1,7 @@
 # What Forge helps with, and what we have measured
 
-Measurements below identify their source revisions and workloads. They do not
-certify subsequent code or establish a general speedup. An implementation or test
+Every measurement cited here names its source revision and workload in
+[performance](performance.md). None certifies later code or establishes a general speedup. An implementation or test
 count is not a performance result.
 
 ## Does moving the implementation to Rust improve performance?
@@ -38,42 +38,23 @@ The product's value depends on clients actually calling these paths.
 
 ## Measurements available now
 
-| Evidence | Recorded observation | What it does and does not show |
-| --- | --- | --- |
-| Real-source signature lookup at `ef50dcb` | Full file 2,455 tokens → complete JSON projection 383 tokens: 2,072 fewer, or 84.4% | Pinned GPT-2 tokenizer, source hash and requested signature checked. Function bodies are omitted. This is useful for a signature question, not an equivalent full-file read or proof of task success. |
-| Python/native relocation at `ef50dcb`, 16 scripts | Python median/p95 15.75/17.22 ms; native 21.68/22.60 ms | Native wall time was 1.38× as high. The same normal-case output was checked; native checks and durability work differ. Includes process startup. |
-| Same comparison, 256 scripts | Python median/p95 30.01/30.91 ms; native 321.72/334.87 ms | Native wall time was 10.72× as high. This maintenance operation is a measured slowdown, not evidence for a general language-runtime comparison. Profiling is separate from the original timings. |
-| Native optimization, `ef50dcb` → `0cb1100`, 256 scripts | CPU median 34.245 → 24.061 ms; wall median 321.040 → 315.810 ms | 29.74% lower CPU in this paired run; only 1.63% lower wall time, with no stable-speedup inference. Directory opens fell from 31,717 to 1,583; all 768 fsyncs remained. Maximum child RSS rose from 20.711 to 21.340 MiB. |
-| Context projection fixture | 57,430 input → 3,277 rendered tokens, separate 512-token reserve; 29 old groups dropped | 54,153 fewer rendered tokens, 94.3%, for one pinned GPT-2 tokenizer fixture. Not a general savings rate, provider bill or task-quality result. |
-| Repeated context compaction | Same repeated fixture 75.87 ms before count-cache change → 2.65 ms with verified recovery reuse; first final compaction 63.47 ms in one sample | Native cache improvement on repeated input. Neither cold-service nor Python/native comparison. |
-| Real-code retrieval at `6630b37` | 144/144 completed; 0 failed/censored/unstarted. Warm p50 BM25 0.461 ms, exact hybrid 0.476 ms, HNSW hybrid 0.498 ms | Includes search, source verification, relevance accounting and JSON. Targeted 24-query agent-labelled fixture, not broad human-adjudicated relevance or agent success. |
-| Retrieval preparation, same run | Index/embedding refresh 1,413.823 s (23.6 min), query embedding 2.923 s; 239,087 + 454 model-reported embedding input tokens | Preparation dominates that run. Embedding tokens are separate work, not prompt tokens saved. Cached reader timing alone cannot describe end-to-end search latency. |
-| Dense native scan optimization | Secret scan median 30.597 → 2.111 ms; native scan 19.449 → 1.865 ms | Paired native component workloads producing 4,000 findings. Clean cases changed little; no whole-review or language-port speedup. |
-| Casefold fast path | Reported component ratios 9.23×/3.00×/4.55× across three corpora; integrity workload stayed near 173–174 µs | Lower cost for that primitive under one unisolated before/after pair, not an application-wide speed result. |
+[Performance: what is measured](performance.md) is the one table of results.
+This page does not repeat the numbers. In short:
 
-Sources: [paired relocation, signature lookup and tracing](native-product-value-measurements.md),
-[context measurements](native-context.md#release-measurements),
-[real-code retrieval](native-code-retrieval-measurement.md) and its
-[compact artifact](benchmarks/native-retrieval-6630b37.json),
-[component measurement contracts](performance.md). Relevance was mixed:
-hybrid improved path hits on that fixture, tied aggregate span hits and lost one
-cross-module span hit. HNSW was not faster at this size. No new result should
-quietly inherit these historical binaries' performance claims.
+- **Where Forge is cheaper:** the hook path (about 50 ms down to about 1 ms a
+  call), a signature answer in place of a whole file (2,455 tokens down to 383),
+  repeated context compaction, and warm MCP calls for source reads.
+- **Where Forge is slower:** native relocation of console launchers (1.38 times
+  Python at 16 scripts, 10.72 times at 256) and the confined `python_test_report`
+  over MCP (about 80 ms against about 2.3 ms from the CLI).
+- **What nobody has measured:** an agent finishing the same task with and
+  without Forge. Until that exists, no faster-agent or smaller-bill claim holds.
 
-The relocation run used three warmups and 21 alternating pairs for each size.
-All 96 planned calls, including warmups, and 96 separate correctness/idempotence
-replays completed; none failed, were censored or remained unstarted. It checked
-hardlink copy-on-write, source bytes/inodes, destination contents/modes, skipped
-entries and idempotence. The retired Python source existed only in an owned
-temporary benchmark fixture and was removed after the run. CPU/RSS and raw samples
-are retained with source, executable and fixture identities. This was a shared
-host, not an isolated performance laboratory.
-
-The signature query used `native/forge/src/worktree_runtime.rs` at `ef50dcb`,
-with graph lookup disabled. The 1,140-byte JSON response was counted in full,
-against the 5,712-byte file. Only the tokenizer artifact was verified: no model
-weights were loaded, and the tokenizer test configuration's model association
-was a synthetic fixture marker, not a weight hash or deployed-model identity.
+Method, limits and raw samples for the relocation, signature and tracing runs are
+in [product-value measurements](native-product-value-measurements.md); context
+figures in [context measurements](native-context.md#release-measurements);
+retrieval in [real-code retrieval](native-code-retrieval-measurement.md) and its
+[compact artifact](benchmarks/native-retrieval-6630b37.json).
 
 ## Comparisons still needed
 
@@ -84,9 +65,9 @@ warmups, samples and complete outcome totals. Missing controls remain visible.
 | --- | --- | --- |
 | Old Python vs native console-launcher relocation, first application | Same synthetic existing-env/script bytes and mode/COW outputs; subprocess wall p50/p95, CPU, RSS, failures; include interpreter startup and extra native guard/fsync work | Original slowdown retained; subsequent native/native run reduced CPU, with small wall-time changes. No post-optimization Python comparison was run. |
 | Same APIs, idempotent rerun | Existing relocated bytes, zero rewrites; keep setup outside timed scope and distinguish cold/new process from persistent code | Correctness replays completed; not the primary latency comparison |
-| Prompt/context fixture projection | Exact supplied input/output and tokenizer identity, retained/dropped groups, recovery round-trip, runtime | Historical compaction and current real-source signature counts above; task-quality controls remain missing |
-| Persistent MCP vs direct CLI | Same tool/outputs, cold service+adapter setup separately from warm calls, catalog/policy/transport included as declared | **Measured for two tools; the results point in opposite directions.** Warm `code fold` ([PR #189](https://github.com/mcpirate17/llm-forge/pull/189)): MCP 39.9 µs against a fresh CLI process at 1.061 ms per operation (median batch mean, five runs, 1,550 measured calls per arm), after a one-time 37.4 ms service launch and 1.4 ms adapter start. Operator-enabled `python_test_report` ([PR #213](https://github.com/mcpirate17/llm-forge/pull/213)): MCP 80.0–80.6 ms against CLI 2.22–2.36 ms (inner medians, five scored observations), because every MCP call launches a fresh worker capped at 500 milliCPU and 128 MiB while the CLI has no cap. See [transport](performance.md#transport-task-value-and-missing-controls) and [confined test report](performance.md#confined-mcp-test-report--2026-11-06). These are transport costs of single tools on a warm shared host. Concurrent calls, a real coding client's tool selection and any task-level effect are **not measured**. |
-| Hooks enabled vs disabled | Matched event sequence, per-event p50/p95, injected provider tokens, denied/failed events and tool-task outcomes | **NOT YET MEASURED** |
+| Prompt/context fixture projection | Exact supplied input/output and tokenizer identity, retained/dropped groups, recovery round-trip, runtime | Compaction and real-source signature counts are [measured](performance.md#context-an-agent-does-not-have-to-read); task-quality controls remain missing |
+| Persistent MCP vs direct CLI | Same tool/outputs, cold service+adapter setup separately from warm calls, catalog/policy/transport included as declared | **Measured for two tools; the results point in opposite directions.** Warm `code fold` ([PR #189](https://github.com/mcpirate17/llm-forge/pull/189)): MCP 39.9 µs against a fresh CLI process at 1.061 ms per operation (median batch mean, five runs, 1,550 measured calls per arm), after a one-time 37.4 ms service launch and 1.4 ms adapter start. Operator-enabled `python_test_report` ([PR #213](https://github.com/mcpirate17/llm-forge/pull/213)): MCP 80.0–80.6 ms against CLI 2.22–2.36 ms (inner medians, five scored observations), because every MCP call launches a fresh worker capped at 500 milliCPU and 128 MiB while the CLI has no cap. See [transport](performance.md#cost-of-one-forge-call) and [confined test report](performance.md#cost-of-one-forge-call). These are transport costs of single tools on a warm shared host. Concurrent calls, a real coding client's tool selection and any task-level effect are **not measured**. |
+| Hooks enabled vs disabled | Matched event sequence, per-event p50/p95, injected provider tokens, denied/failed events and tool-task outcomes | **NOT YET MEASURED.** Only the per-call cost of the hook itself is [measured](performance.md#cost-added-to-every-tool-call) |
 | Agent task with vs without Forge | Same model/budget/repo/task, verified patch outcomes, wall time, actual usage, repeated trials and failed/censored cases | **NOT YET MEASURED** |
 
 A relocation comparison is narrow but useful. Its correctness checks must retain

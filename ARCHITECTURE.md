@@ -188,10 +188,8 @@ that setup or imply runtime adoption.
 
 Measurements and migration receipts belong in focused documents rather than this
 component map: [value/evidence audit](docs/benefits.md),
-[performance methodology](docs/performance.md), [retrieval results](docs/native-code-retrieval-measurement.md),
-[migration/evidence status snapshot](docs/native-migration-evidence-status.md),
-[migration history](docs/native-migration-history.md), and its
-[archive](docs/native-migration-history-archive.md). Detailed interfaces are in
+[performance results and method](docs/performance.md), [retrieval results](docs/native-code-retrieval-measurement.md)
+and [migration counts](docs/native-migration.md). Detailed interfaces are in
 [code tools](docs/native-code-tools.md), [graph context](docs/graph-context.md),
 [search](docs/native-code-search.md), [context](docs/native-context.md),
 [harness](docs/native-harness.md), [execution](docs/native-execution.md),

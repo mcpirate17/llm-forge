@@ -1,6 +1,6 @@
 # Design: the cost ledger
 
-Phase 2 (bet B1) of `docs/roadmap.md`. Every later cost decision — routing an
+Phase 2 (bet B1) of the [phase index](../roadmap.md#phase-index). Every later cost decision — routing an
 agent to a cheap tier, ratcheting a hook's ms budget, trimming resent context
 — needs one instrument that answers "did that change actually save money."
 This is that instrument's design: what it measures, how it stores it, how
@@ -193,7 +193,7 @@ The ledger gives the harness, at the point it dispatches an Explore/clerical
 task, three signals it does not have today: (a) the requesting session's
 `tier` history and its `tokens_per_landed_pr` trend, (b) whether the task
 class (Explore, doc generation, CI-fix, config plumbing — the same
-categories `docs/roadmap.md`'s Ownership rule already names by hand) has a
+categories the September 2026 ownership rule named by hand) has a
 recorded cheap-tier success rate above a floor, (c) the current session's
 remaining budget against its 150K cap (`agent_rollup`, Section 1.6).
 

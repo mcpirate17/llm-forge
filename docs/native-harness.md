@@ -205,7 +205,7 @@ controls. For the as-configured performance observation, set
 `FORGE_TEST_REPORT_OBSERVATION` to a new absolute JSON output path and select
 `observation::matched_cli_mcp_python_test_report_observation` with
 `--exact --ignored --nocapture`. It measures first calls and 31 alternating pairs;
-see [measurement limits](performance.md#confined-mcp-test-report--2026-11-06).
+see [the recorded result](performance.md#cost-of-one-forge-call).
 An outer native `forge performance benchmark` receipt measures the entire test,
 including setup, hashing and cleanup, rather than individual MCP calls.
 

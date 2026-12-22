@@ -379,7 +379,7 @@ root: cargo-mutants treats slashless file patterns as recursive basename globs,
 which could include unselected files. Subjects such as `src/changed.rs` remain
 supported. This refusal occurs after metadata validation and before testing or
 mutation; Forge does not silently broaden the requested source scope.
-The [selected workspace controls](performance.md#selected-workspace-test-controls--2026-11-06)
+The [selected workspace controls](../research/performance/forge-program-20261106-selected-workspace.json)
 exercise real automatic mutants with both killed and surviving outcomes,
 including an unselected target that cannot compile.
 
@@ -479,7 +479,7 @@ control and the five-test `mutation_cargo_supporting::tests::` library baseline.
 That actual campaign's engine timed out; this does not establish a completed
 campaign. Other Forge tests require fixtures such as `FORGE_TEST_BIN` and Git
 that this interface does not grant. The full package suite remains unproven;
-see the current [engineering status](roadmap.md) and [observations](performance.md).
+see [the backlog](research/efficiency-program.md#ordered-implementation-backlog) for what remains.
 
 ### Interrupted ordinary Cargo progress
 

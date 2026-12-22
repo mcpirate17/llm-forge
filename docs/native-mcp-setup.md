@@ -89,7 +89,7 @@ A bounded Codex CLI 0.166.0 diagnostic discovered and attempted Forge calls but
 refused them under its effective approval policy. Its zero process exit code
 did not mean successful tool execution. Validate actual tool events and results,
 not just client startup, discovery or process status. The
-[recorded observation](performance.md#actual-codex-approval-diagnostic--2026-11-05)
+[recorded observation](../research/performance/forge-program-20261105-codex-mcp-approval.json)
 does not establish successful client adoption. Do not weaken a client policy to
 turn a refused probe into a passing result.
 
