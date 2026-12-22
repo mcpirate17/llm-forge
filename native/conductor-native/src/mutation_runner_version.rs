@@ -60,6 +60,15 @@ pub fn advisory(payload: &Map<String, Value>) -> Option<String> {
     })
 }
 
+/// Every pinned file must match. Older receipts also recorded files the runner never
+/// executed, so extra recorded entries are ignored.
+pub(crate) fn pinned_components_match(pinned: &Map<String, Value>, recorded: &Value) -> bool {
+    !pinned.is_empty()
+        && pinned
+            .iter()
+            .all(|(path, hash)| recorded.get(path) == Some(hash))
+}
+
 /// A Python runner's component map must be present and well formed. It is
 /// provenance: it is not compared with the files on disk.
 pub fn component_map_error(payload: &Map<String, Value>) -> Option<String> {

@@ -520,7 +520,7 @@ pub(crate) fn runner_errors_with(
         return Vec::new();
     };
     let recorded = &payload["runner_components_sha256"];
-    if !pinned_components_match(&pinned.components, recorded)
+    if !crate::mutation_runner_version::pinned_components_match(&pinned.components, recorded)
         || payload.get("runner_sha256").and_then(Value::as_str)
             != Some(&pinned.mutation_testing_sha256)
     {
@@ -530,15 +530,6 @@ pub(crate) fn runner_errors_with(
         )];
     }
     Vec::new()
-}
-
-/// Every pinned file must match. Older receipts also recorded files the runner never
-/// executed, so extra recorded entries are ignored.
-pub(crate) fn pinned_components_match(pinned: &Map<String, Value>, recorded: &Value) -> bool {
-    !pinned.is_empty()
-        && pinned
-            .iter()
-            .all(|(path, hash)| recorded.get(path) == Some(hash))
 }
 
 #[path = "mutation_receipt_generated.rs"]

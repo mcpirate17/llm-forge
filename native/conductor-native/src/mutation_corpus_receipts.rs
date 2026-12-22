@@ -339,7 +339,7 @@ pub fn rejection_with_supporting(
         {
             return Ok(Some(reason));
         }
-        if !crate::mutation_receipt::pinned_components_match(
+        if !crate::mutation_runner_version::pinned_components_match(
             runner_components.as_object().context("runner map")?,
             &object["runner_components_sha256"],
         ) {
