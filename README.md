@@ -42,13 +42,12 @@ forge code --root "$PWD" context --symbol relocate_console_scripts \
 ```
 
 This returns JSON containing the function signature, imports, source hash and
-`graph_status: "disabled"`. The function body is represented by `{ ... }`:
-enough to check its parameters without reading its implementation. The command
-does not edit the file, start a service or call a model. This is also the source
-used in the signature-token measurement below. The default installation stays inside
-this checkout's `target/install`. Use `INSTALL_ROOT=/absolute/prefix` to choose
-another location. The executable's default build requires no Python, Node or
-Electron runtime; SQLite is bundled. See [installation](docs/install.md).
+`graph_status: "disabled"`. The function body is represented by `{ ... }`: enough to
+check its parameters without reading its implementation. The command does not edit the
+file, start a service or call a model. The default installation stays inside this
+checkout's `target/install`. Use `INSTALL_ROOT=/absolute/prefix` to choose another
+location. The executable's default build requires no Python, Node or Electron runtime;
+SQLite is bundled. See [installation](docs/install.md).
 
 For caller/callee context, build the native graph, then ask about a file:
 
@@ -111,13 +110,11 @@ requests. Optional embeddings require a separately configured service.
 
 There are useful measurements, with specific limits:
 
-- A signature lookup on a real Rust file returned **383 tokens instead of 2,455**
-  for the full file: 84.4% fewer tokens, including the complete JSON response,
-  under a pinned GPT-2 tokenizer. It omits function bodies and does not establish
-  task quality or time saved. [Measured benefits](docs/performance.md)
 - Across this repository's source files, `forge code context` returns **20% of
   the bytes** of files of 8 kB and up, and 53% of files under 2 kB, where one
-  view in five is no smaller than the file.
+  view in five is no smaller than the file. Function bodies are left out, so this
+  answers "what is in here", not a full read.
+  [Code view sizes](docs/performance.md#context-an-agent-does-not-have-to-read)
 - **No saving is shown for a whole agent task.** On six code-reading questions
   (Sonnet 5.6, three runs each), agents told in the question to use
   `forge code context` were 18 of 18 correct, as were agents without Forge.

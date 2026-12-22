@@ -7,9 +7,5 @@ publish = false
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
-conductor-native = { path = "../conductor-native", default-features = false }
-libc.workspace = true
-serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 tempfile.workspace = true
