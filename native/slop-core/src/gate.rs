@@ -309,8 +309,23 @@ fn probe(
     outcome
 }
 
-/// Every plan's outcome, in plan order, from `jobs` children at a time: by default a
-/// quarter of the CPUs, at most eight.
+/// How many children run at once, by default a quarter of the CPUs and at most eight,
+/// and how many threads each may use.
+pub(crate) fn share(
+    cpus: usize,
+    jobs: Option<usize>,
+    plans: usize,
+) -> anyhow::Result<(usize, usize)> {
+    let workers = match jobs {
+        Some(0) => bail!("jobs must be at least 1"),
+        Some(jobs) => jobs,
+        None => (cpus / 4).clamp(1, MAX_AUTO_JOBS),
+    }
+    .min(plans);
+    Ok((workers, (cpus / workers).max(1)))
+}
+
+/// Every plan's outcome, in plan order, from `jobs` children at a time.
 fn probe_all(
     root: &Path,
     python: &str,
@@ -323,12 +338,7 @@ fn probe_all(
         return Ok(Vec::new());
     }
     let cpus = std::thread::available_parallelism().map_or(1, |count| count.get());
-    let workers = match jobs {
-        Some(0) => bail!("jobs must be at least 1"),
-        Some(jobs) => jobs.min(plans.len()),
-        None => (cpus / 4).clamp(1, MAX_AUTO_JOBS).min(plans.len()),
-    };
-    let threads = (cpus / workers).max(1);
+    let (workers, threads) = share(cpus, jobs, plans.len())?;
     let next = AtomicUsize::new(0);
     let done: Mutex<Vec<Option<anyhow::Result<Outcome>>>> =
         Mutex::new((0..plans.len()).map(|_| None).collect());

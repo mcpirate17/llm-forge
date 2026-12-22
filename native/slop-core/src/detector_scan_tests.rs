@@ -229,3 +229,153 @@ fn detector_file_adapter_rejects_links_and_fifos_without_blocking() {
     assert!(crate::detector_scan::read_source(&fifo).is_err());
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn a_literal_standing_alone_does_nothing_just_like_pass() {
+    for body in ["...", "'ignored'", "0", "None", "...\n    pass"] {
+        for kind in ["", " ValueError", " Exception"] {
+            let source = format!("try:\n    risky()\nexcept{kind}:\n    {body}\n");
+            assert_eq!(scan_source("a.py", &source).unwrap().len(), 1, "{source}");
+        }
+    }
+    for body in ["f'{risky()}'", "x", "...\n    raise"] {
+        let source = format!("try:\n    risky()\nexcept ValueError:\n    {body}\n");
+        assert!(scan_source("a.py", &source).unwrap().is_empty(), "{source}");
+    }
+}
+
+#[test]
+fn each_kind_of_handler_gets_its_own_severity() {
+    let allowed = BTreeSet::new();
+    let policy = Policy {
+        allowed_files: &allowed,
+        allowed_functions: &allowed,
+        god_file_lines: 100,
+        god_func_lines: 100,
+    };
+    for (kind, body, severity, confidence, value) in [
+        ("", "pass", "critical", 0.98, 100),
+        ("", "x = 1", "critical", 0.98, 100),
+        (" Exception", "pass", "high", 0.90, 80),
+        (" Exception", "x = 1", "medium", 0.75, 45),
+        (" OSError", "pass", "medium", 0.65, 25),
+    ] {
+        let source = format!("try:\n    f()\nexcept{kind}:\n    {body}\n");
+        let found = inspect("a.py", &source, &policy).unwrap().fallbacks;
+        assert_eq!(found.len(), 1, "{source}");
+        let found = &found[0];
+        assert_eq!((found.line, found.end_line), (3, 4));
+        assert_eq!(
+            (found.severity, found.confidence, found.value),
+            (severity, confidence, value)
+        );
+    }
+}
+
+#[test]
+fn exceptions_are_named_the_same_however_they_are_spaced() {
+    for (written, shown) in [
+        ("( OSError,os . error )", "(OSError, os.error)"),
+        ("(OSError ,)", "(OSError,)"),
+        ("kinds[0]", "kinds[0]"),
+    ] {
+        let source = format!("try:\n    f()\nexcept {written}:\n    pass\n");
+        let rows = scan_source("a.py", &source).unwrap();
+        assert!(
+            rows[0]
+                .message
+                .starts_with(&format!("except {shown} swallows")),
+            "{rows:?}"
+        );
+    }
+}
+
+#[test]
+fn size_limits_allow_the_limit_itself_and_honour_waivers() {
+    let none = BTreeSet::new();
+    let listed = BTreeSet::from(["a.py".to_owned()]);
+    let god = |path: &str, source: &str, files: &BTreeSet<String>| {
+        let policy = Policy {
+            allowed_files: files,
+            allowed_functions: &none,
+            god_file_lines: 4,
+            god_func_lines: 3,
+        };
+        let scan = inspect(path, source, &policy).unwrap();
+        (scan.god_files, scan.god_functions)
+    };
+    // The text after the last newline counts as a line, even when it is empty.
+    let nothing = (Vec::<String>::new(), Vec::<String>::new());
+    assert_eq!(god("a.py", "\n\n\n", &none), nothing);
+    assert_eq!(god("a.py", "\n\n\n\n", &none).0, ["a.py (5)"]);
+    assert_eq!(god("a.md", "\n\n\n\n", &none).0, ["a.md (5)"]);
+    assert_eq!(god("a.py", "\n\n\n\n", &listed), nothing);
+    assert_eq!(
+        god("a.py", "# guardrail: allow-god-file\n\n\n\n", &none),
+        nothing
+    );
+    let long = |name: &str, note: &str, body: &str| format!("\ndef {name}():{note}\n{body}");
+    let four = "    a\n    b\n    c\n";
+    let inner = "    def g(): a\n    b\n    c\n";
+    let functions = |source: String| god("a.py", &source, &listed).1;
+    assert_eq!(functions(long("f", "", four)), ["a.py:2 f (4)"]);
+    assert!(functions(long("f", "", "    a\n    b\n")).is_empty());
+    assert!(functions(long("f", "  # guardrail: allow-god-function", four)).is_empty());
+    assert_eq!(functions(long("register_f", "", four)).len(), 1);
+    assert_eq!(functions(long("f", "", inner)).len(), 1);
+    assert!(functions(long("register_f", "", inner)).is_empty());
+}
+
+#[test]
+fn files_are_refused_only_past_each_limit() {
+    let small = write_source("x = 1\n").to_string_lossy().into_owned();
+    assert!(scan_paths(&vec![small.clone(); 256]).is_ok());
+    let error = scan_paths(&vec![small; 257]).unwrap_err();
+    assert!(error.contains("256 files"), "{error}");
+    let limit = crate::source::MAX_SOURCE_BYTES;
+    let full = write_source(&"#".repeat(limit))
+        .to_string_lossy()
+        .into_owned();
+    assert!(scan_paths(&vec![full.clone(); 16]).is_ok());
+    let error = scan_paths(&vec![full; 17]).unwrap_err();
+    assert!(error.contains("16 MiB"), "{error}");
+    for text in ["#".repeat(limit + 1), "# \0".to_owned()] {
+        let path = write_source(&text).to_string_lossy().into_owned();
+        let error = scan_paths(&[path]).unwrap_err();
+        assert!(error.contains("size/NUL bound"), "{error}");
+    }
+}
+
+#[cfg(feature = "python")]
+#[test]
+fn the_audit_entry_point_keeps_absolute_places_and_relative_names() {
+    let source = "def f():\n    try:\n        g()\n    except E:\n        pass\n";
+    crate::consolidation::tests::Repo::new(
+        "detector",
+        &[("p/a.py", source), ("p/bad.py", "def (:\n")],
+    )
+    .check(
+        cr#"
+def scan(names, root=repo, allow=()):
+    return audit_detector_scan([path(n) for n in names], root, [], list(allow), 5, 4)
+files, functions, god_files, god_functions, fallbacks, bad = scan(["p/a.py", "p/bad.py"])
+assert (files, functions) == (1, 1)
+assert god_files == [path("p/a.py") + " (6)"], god_files
+assert god_functions == [path("p/a.py") + ":1 f (5)"], god_functions
+assert bad == ["p/bad.py"]
+[found] = fallbacks
+assert found == {
+    "id": "fallback:p/a.py:4", "category": "silent_fallbacks", "severity": "medium",
+    "confidence": 0.65, "value": 25, "files": ["p/a.py"], "location": "p/a.py:4",
+    "evidence": "except E has no raise, warning, or error log"}, found
+assert scan(["p/a.py"], allow=["p/a.py::f"])[1] == 0
+assert scan(["p/a.py"], None)[4][0]["files"] == [path("p/a.py")]
+try:
+    scan(["p/a.py"], "/elsewhere")
+except ValueError as error:
+    assert "outside repository" in str(error)
+else:
+    raise AssertionError
+"#,
+    );
+}

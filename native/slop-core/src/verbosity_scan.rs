@@ -8,39 +8,21 @@
 //! Nested functions are measured on their own and excluded from the enclosing one.
 
 use std::collections::BTreeSet;
-#[cfg(feature = "python")]
-use std::fs;
-#[cfg(feature = "python")]
-use std::path::PathBuf;
 
-#[cfg(feature = "python")]
-use pyo3::exceptions::PyValueError;
 #[cfg(feature = "python")]
 use pyo3::prelude::*;
-#[cfg(feature = "python")]
-use pyo3::types::{PyDict, PyList};
 use tree_sitter::Node;
 
+use crate::engine::{descendants, named};
+#[cfg(feature = "python")]
+use crate::findings::scan_files;
+pub use crate::findings::SpanFinding as Finding;
 use crate::style_scan::{comment_body, DIRECTIVES};
 
 const RULE: &str = "comment/comment-heavy-function";
 
 /// Fewer own-line comment lines than this is never worth a reader's attention.
 const MIN_COMMENT_LINES: usize = 8;
-
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Finding {
-    pub path: String,
-    pub line: usize,
-    pub end_line: usize,
-    pub rule: &'static str,
-    pub message: String,
-}
-
-fn named<'t>(node: Node<'t>) -> Vec<Node<'t>> {
-    let mut cursor = node.walk();
-    node.named_children(&mut cursor).collect()
-}
 
 /// The leading string statement of a function body, if it has one.
 fn docstring<'t>(func: Node<'t>) -> Option<Node<'t>> {
@@ -141,12 +123,10 @@ pub fn scan_parsed(path: &str, parsed: &crate::source::PythonSource<'_>) -> Vec<
     let source = parsed.text();
     let tree = parsed.tree();
     let mut findings = Vec::new();
-    let mut stack = vec![tree.root_node()];
-    while let Some(node) = stack.pop() {
+    for node in descendants(tree.root_node()) {
         if node.kind() == "function_definition" {
             scan_function(node, source, path, &mut findings);
         }
-        stack.extend(named(node));
     }
     findings.sort();
     findings
@@ -156,51 +136,15 @@ pub fn scan_parsed(path: &str, parsed: &crate::source::PythonSource<'_>) -> Vec<
 #[cfg(feature = "python")]
 #[pyfunction]
 #[pyo3(signature = (paths, repo=None))]
-pub fn verbosity_scan_files(
-    py: Python<'_>,
-    paths: Vec<String>,
-    repo: Option<String>,
-) -> PyResult<Py<PyList>> {
-    let root = repo.map(PathBuf::from);
-    let mut findings = Vec::new();
-    for raw in paths {
-        let path = PathBuf::from(&raw);
-        let relative = match root.as_ref() {
-            Some(root) => path
-                .strip_prefix(root)
-                .map_err(|_| {
-                    PyValueError::new_err(format!(
-                        "verbosity scan path {} is outside repository {}",
-                        path.display(),
-                        root.display()
-                    ))
-                })?
-                .to_string_lossy()
-                .replace('\\', "/"),
-            None => path.to_string_lossy().replace('\\', "/"),
-        };
-        let bytes = fs::read(&path).map_err(|error| {
-            PyValueError::new_err(format!(
-                "verbosity scan cannot read {}: {error}",
-                path.display()
-            ))
-        })?;
-        let text = String::from_utf8_lossy(&bytes).into_owned();
-        findings.extend(scan_source(&relative, &text).map_err(PyValueError::new_err)?);
-    }
-    findings.sort();
-
-    let out = PyList::empty(py);
-    for finding in findings {
-        let row = PyDict::new(py);
-        row.set_item("path", finding.path)?;
-        row.set_item("line", finding.line)?;
-        row.set_item("end_line", finding.end_line)?;
-        row.set_item("rule", finding.rule)?;
-        row.set_item("message", finding.message)?;
-        out.append(row)?;
-    }
-    Ok(out.unbind())
+pub fn verbosity_scan_files(paths: Vec<String>, repo: Option<String>) -> PyResult<Vec<Finding>> {
+    let wanted = |_: &str| true;
+    scan_files(
+        "verbosity scan",
+        &paths,
+        repo.as_deref(),
+        wanted,
+        scan_source,
+    )
 }
 
 #[cfg_attr(feature = "python", pyo3::pyfunction)]
@@ -228,6 +172,41 @@ mod tests {
         let found = scan_source("probe.py", &src).unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].line, found[0].end_line), (1, 11));
+        assert!(found[0]
+            .message
+            .starts_with("`f` has 9 comment lines against 2 code lines"));
+        assert_eq!(super::verbosity_scan_rules(), [found[0].rule]);
+    }
+
+    #[test]
+    fn a_docstring_cannot_outweigh_the_comments_but_other_long_strings_can() {
+        let text = format!("\"\"\"{}\"\"\"", "words\n".repeat(12));
+        let notes = comments(9);
+        assert_eq!(
+            flagged(&format!("def f(x):\n    {text}\n{notes}    return x\n")),
+            1
+        );
+        assert_eq!(
+            flagged(&format!(
+                "def f(x):\n    # why\n    {text}\n{notes}    return x\n"
+            )),
+            1
+        );
+        assert_eq!(
+            flagged(&format!("def f(x):\n    y = {text}\n{notes}    return x\n")),
+            0
+        );
+    }
+
+    #[test]
+    fn as_many_comments_as_code_is_not_too_many() {
+        for (code, expected) in [(7, 1), (8, 0)] {
+            let code = "    y = x\n".repeat(code);
+            assert_eq!(
+                flagged(&format!("def f(x):\n{}{code}", comments(9))),
+                expected
+            );
+        }
     }
 
     #[test]

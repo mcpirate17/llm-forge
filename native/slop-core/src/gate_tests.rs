@@ -2,7 +2,7 @@
 //! by what it means, and the report and check read the same summary.
 
 #[cfg(feature = "python")]
-use crate::gate::{gate, Target};
+use crate::gate::{gate, share, Target};
 use crate::gate_report::{check_findings, findings, metrics, render, sci, write_artifact};
 #[cfg(feature = "python")]
 use crate::gate_types::Measured;
@@ -10,41 +10,21 @@ use crate::gate_types::Summary;
 use crate::index_tests::Tree;
 use serde_json::{json, Value};
 #[cfg(feature = "python")]
-use std::os::unix::fs::PermissionsExt;
-#[cfg(feature = "python")]
 use std::path::Path;
 #[cfg(feature = "python")]
 use std::time::Duration;
 
 /// A stand-in interpreter: `<module>.report` is the report it writes, and a few
-/// module names misbehave the ways a real child can.
+/// module names misbehave the ways a real child can. It is a checked-in file because
+/// a script written and then run at once can fail with "Text file busy" while
+/// another test is starting a process.
 #[cfg(feature = "python")]
-const FAKE_PYTHON: &str = r#"#!/bin/sh
-module=$3
-report=
-prev=
-for arg in "$@"; do
-  [ "$prev" = "--json" ] && report=$arg
-  prev=$arg
-done
-echo "$@" > "$module.args"
-case "$module" in
-  slow.py) exec sleep 30 ;;
-  crash.py) echo "boom" >&2; exit 3 ;;
-  silent.py) exit 0 ;;
-  garbled.py) echo "not json" > "$report" ;;
-  *) cp "$module.report" "$report" ;;
-esac
-"#;
+const FAKE_PYTHON: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-python");
 
 #[cfg(feature = "python")]
 fn tree(tag: &str) -> (Tree, String) {
     let tree = Tree::new(&format!("gate-{tag}"));
-    tree.write("fake-python", FAKE_PYTHON);
-    let python = tree.path().join("fake-python");
-    std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let python = python.to_str().unwrap().to_owned();
-    (tree, python)
+    (tree, FAKE_PYTHON.to_owned())
 }
 
 fn finding(qualname: &str, verdict: &str, line: usize) -> Value {
@@ -297,7 +277,7 @@ fn a_unit_with_ablations_the_report_never_mentions_is_unreported() {
     let (tree, python) = tree("unreported");
     tree.write(
         "part.py",
-        "def f(x):\n    return max(x, 0)\n\n\ndef g(x):\n    return min(x, 0)\n",
+        "def f(x):\n    return max(x, 0)\n\n\ndef g(x):\n    return x.clamp_min(0).clamp_max(1)\n",
     );
     report(
         &tree,
@@ -308,6 +288,8 @@ fn a_unit_with_ablations_the_report_never_mentions_is_unreported() {
     let summary = run(&tree, &python, &[("part.py".into(), false, units, vec![])]);
     assert_eq!(verdicts(&summary.incomplete), [("g", "UNREPORTED")]);
     assert_eq!(summary.incomplete[0]["lineno"], 5);
+    let said = summary.incomplete[0]["description"].as_str().unwrap();
+    assert!(said.contains("which has 3 ablation(s)"), "{said}");
     assert_eq!(summary.incomplete[0]["rule"], "probe-unit-unreported");
     assert_eq!(summary.modules_probed, 1);
 }
@@ -465,7 +447,10 @@ fn sci_writes_what_python_writes() {
     assert_eq!(sci(12345.0), "1.234e+04");
     assert_eq!(sci(0.0), "0.000e+00");
     assert_eq!(sci(1e-123), "1.000e-123");
+    assert_eq!(sci(-2.0), "-2.000e+00");
     assert_eq!(sci(f64::INFINITY), "inf");
+    assert_eq!(sci(f64::NEG_INFINITY), "-inf");
+    assert_eq!(sci(f64::NAN), "nan");
 }
 
 fn sample() -> Summary {
@@ -545,6 +530,8 @@ fn the_check_blocks_on_reachable_and_reports_what_went_unmeasured() {
     assert_eq!(counts["untested_record"], 1);
     assert_eq!(counts["untested_unrecorded"], 1);
     assert_eq!(counts["live"], 2);
+    assert_eq!(counts["probe_failed"], 0);
+    assert_eq!(counts["unreported"], 0);
 }
 
 #[test]
@@ -576,6 +563,14 @@ fn an_incomparable_difference_is_measured_and_reported_as_inf() {
         .as_str()
         .unwrap()
         .contains("(relative change inf)"));
+    for name in ["-inf", "nan"] {
+        summary.blocking[0]["max_diff_amplified"] = json!(name);
+        let message = check_findings(&summary).unwrap()[0]["message"].to_string();
+        assert!(
+            message.contains(&format!("(relative change {name})")),
+            "{message}"
+        );
+    }
     summary.blocking[0]["max_diff_amplified"] = json!("large");
     assert!(check_findings(&summary).is_err());
 }
@@ -609,4 +604,140 @@ fn an_unwritable_run_artifact_is_a_finding_not_a_failed_review() {
     assert_eq!(rows[0]["severity"], "medium");
     let metrics: Value = serde_json::from_str(&metrics).unwrap();
     assert_eq!(metrics["modules_probed"], 0);
+}
+
+#[test]
+fn the_report_counts_functions_and_names_modules_only_when_there_are_some() {
+    let mut summary = sample();
+    let text = render(&summary).unwrap();
+    assert!(!text.contains("module(s)"), "{text}");
+    let mut other = summary.unmeasured[0].clone();
+    other["qualname"] = json!("p");
+    summary.unmeasured.push(other);
+    summary.modules_index_driven = vec!["a.py".into(), "b.py".into()];
+    summary.modules_without_drivers = vec!["c.py".into()];
+    let text = render(&summary).unwrap();
+    assert!(
+        text.contains("3 construct(s) in 2 function(s) were never measured"),
+        "{text}"
+    );
+    assert!(
+        text.contains("2 module(s) no recorded test ran were probed"),
+        "{text}"
+    );
+    assert!(text.contains("no driver tests for 1 module(s)"), "{text}");
+    summary.unmeasured.clear();
+    assert!(!render(&summary).unwrap().contains("never measured"));
+}
+
+#[test]
+fn the_check_reads_the_summary_it_is_given() {
+    let text = serde_json::to_string(&sample()).unwrap();
+    let (rows, counts) = findings(&text, None).unwrap();
+    assert_eq!(serde_json::from_str::<Vec<Value>>(&rows).unwrap().len(), 2);
+    assert_eq!(serde_json::from_str::<Value>(&counts).unwrap()["live"], 2);
+    assert!(findings("{", None).is_err());
+}
+
+#[cfg(feature = "python")]
+#[test]
+fn children_and_threads_share_the_machine() {
+    for (cpus, jobs, plans, expected) in [
+        (32, None, 100, (8, 4)),
+        (64, None, 100, (8, 8)),
+        (12, None, 100, (3, 4)),
+        (2, None, 100, (1, 2)),
+        (32, None, 2, (2, 16)),
+        (32, Some(5), 100, (5, 6)),
+        (32, Some(5), 3, (3, 10)),
+        (2, Some(5), 9, (5, 1)),
+    ] {
+        assert_eq!(
+            share(cpus, jobs, plans).unwrap(),
+            expected,
+            "{cpus} {jobs:?} {plans}"
+        );
+    }
+    assert!(share(8, Some(0), 1).is_err());
+}
+
+#[cfg(feature = "python")]
+fn one(module: &str) -> [Target; 1] {
+    [(
+        module.into(),
+        true,
+        vec![unit("f", 2, &["t.py::a"])],
+        vec![],
+    )]
+}
+
+#[cfg(feature = "python")]
+#[test]
+fn a_waiver_covers_only_the_module_rule_and_function_it_names() {
+    let (tree, python) = tree("waiver-scope");
+    report(
+        &tree,
+        "good.py",
+        &[finding("f", "REACHABLE_BUT_UNTESTED", 3)],
+    );
+    let path = tree.path().join("waivers.json");
+    for (module, rule, qualname, waived) in [
+        ("good.py", "drop_clamp", "f", true),
+        ("good.py", "drop_clamp", "*", true),
+        ("good.py", "drop_clamp", "g", false),
+        ("good.py", "drop_where", "f", false),
+        ("good.py", "drop_where", "*", false),
+        ("other.py", "drop_clamp", "f", false),
+        ("other.py", "drop_clamp", "*", false),
+    ] {
+        let waiver = json!({"waivers": [{"module": module, "rule": rule, "qualname": qualname}]});
+        tree.write("waivers.json", &waiver.to_string());
+        let limit = Duration::from_secs(5);
+        let summary = gate(
+            tree.path(),
+            &python,
+            &one("good.py"),
+            Some(&path),
+            limit,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            summary.blocking.is_empty(),
+            waived,
+            "{module} {rule} {qualname}"
+        );
+        assert_eq!(summary.advisory.len(), usize::from(waived));
+    }
+}
+
+#[cfg(feature = "python")]
+#[test]
+fn a_killed_child_names_its_signal_and_keeps_the_end_of_its_log() {
+    let (tree, python) = tree("killed");
+    // Four bytes a character: the tail is counted in characters, not bytes.
+    tree.write(
+        "killed.err",
+        &format!("{}{}", "a".repeat(9000), "\u{1d11e}".repeat(2000)),
+    );
+    let summary = run(&tree, &python, &one("killed.py"));
+    let row = &summary.incomplete[0];
+    assert!(
+        row["description"].as_str().unwrap().contains("exited -9;"),
+        "{row}"
+    );
+    assert_eq!(row["stderr_tail"], "\u{1d11e}".repeat(2000));
+}
+
+#[cfg(feature = "python")]
+#[test]
+fn a_big_report_is_read_and_one_that_is_not_a_file_fails_the_run() {
+    let (tree, python) = tree("report-kinds");
+    let mut big = finding("f", "LIVE", 3);
+    big["description"] = json!("d".repeat(3 * 1024 * 1024));
+    report(&tree, "good.py", &[big]);
+    assert_eq!(run(&tree, &python, &one("good.py")).live, 1);
+    let limit = Duration::from_secs(5);
+    let error = gate(tree.path(), &python, &one("folder.py"), None, limit, None).unwrap_err();
+    assert!(format!("{error:#}").contains("regular file"), "{error:#}");
 }

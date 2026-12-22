@@ -3,15 +3,22 @@
 use crate::equivalence_runtime::{self, Guest};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyList, PyTuple};
-use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 type Call = (Py<PyAny>, Py<PyAny>);
 #[derive(Default)]
 struct Recording {
     calls: Vec<Call>,
     dropped: Vec<String>,
+}
+
+/// The tests under measurement may call from any thread. Nothing Python runs under this
+/// lock, so it cannot wait on the interpreter.
+type Shared = Arc<Mutex<Recording>>;
+fn lock(recording: &Mutex<Recording>) -> MutexGuard<'_, Recording> {
+    recording.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn torch<'py>(py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
@@ -47,10 +54,10 @@ fn clone_value<'py>(value: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     }
     py.import("copy")?.call_method1("deepcopy", (value,))
 }
-#[pyclass(unsendable, dict)]
+#[pyclass(dict)]
 struct Recorder {
     target: Py<PyAny>,
-    recording: Rc<RefCell<Recording>>,
+    recording: Shared,
 }
 #[pymethods]
 impl Recorder {
@@ -61,22 +68,17 @@ impl Recorder {
         args: &Bound<'py, PyTuple>,
         kwargs: Option<&Bound<'py, PyDict>>,
     ) -> PyResult<Py<PyAny>> {
-        if self.recording.borrow().calls.len() + self.recording.borrow().dropped.len() < 24 {
-            let kwargs_owned = kwargs.cloned().unwrap_or_else(|| PyDict::new(py));
-            match (
-                clone_value(args.as_any()),
-                clone_value(kwargs_owned.as_any()),
-            ) {
-                (Ok(a), Ok(k)) => self
-                    .recording
-                    .borrow_mut()
-                    .calls
-                    .push((a.unbind(), k.unbind())),
-                _ => self
-                    .recording
-                    .borrow_mut()
-                    .dropped
-                    .push("uncopyable".into()),
+        let recorded = {
+            let recording = lock(&self.recording);
+            recording.calls.len() + recording.dropped.len()
+        };
+        if recorded < 24 {
+            let kwargs = kwargs.cloned().unwrap_or_else(|| PyDict::new(py));
+            let copies = (clone_value(args.as_any()), clone_value(kwargs.as_any()));
+            let mut recording = lock(&self.recording);
+            match copies {
+                (Ok(a), Ok(k)) => recording.calls.push((a.unbind(), k.unbind())),
+                _ => recording.dropped.push("uncopyable".into()),
             }
         }
         Ok(self.target.bind(py).call(args, kwargs)?.unbind())
@@ -152,6 +154,16 @@ fn compile<'py>(
         .ok_or_else(|| pyo3::exceptions::PyLookupError::new_err("compiled function missing"))
 }
 
+/// A difference against NaN is itself NaN, which no threshold is below: call it infinite,
+/// or removing a guard against NaN reads as having changed nothing.
+fn comparable(difference: f64) -> f64 {
+    if difference.is_nan() {
+        f64::INFINITY
+    } else {
+        difference
+    }
+}
+
 fn difference<'py>(a: &Bound<'py, PyAny>, b: &Bound<'py, PyAny>) -> PyResult<f64> {
     let py = a.py();
     if is_tensor(a)? && is_tensor(b)? {
@@ -163,11 +175,20 @@ fn difference<'py>(a: &Bound<'py, PyAny>, b: &Bound<'py, PyAny>) -> PyResult<f64
         if a.call_method0("is_floating_point")?.is_truthy()? {
             let x = a.call_method0("detach")?.call_method0("double")?;
             let y = b.call_method0("detach")?.call_method0("double")?;
-            let delta = x.call_method1("__sub__", (y,))?.call_method0("abs")?;
+            let both_nan = x
+                .call_method0("isnan")?
+                .call_method1("__and__", (y.call_method0("isnan")?,))?;
+            let same = x
+                .call_method1("eq", (&y,))?
+                .call_method1("__or__", (both_nan,))?;
+            let delta = x
+                .call_method1("__sub__", (y,))?
+                .call_method0("abs")?
+                .call_method1("masked_fill", (same, 0.0))?;
             return if delta.call_method0("numel")?.extract::<usize>()? == 0 {
                 Ok(0.0)
             } else {
-                delta.call_method0("max")?.extract()
+                Ok(comparable(delta.call_method0("max")?.extract()?))
             };
         }
         return Ok(
@@ -190,10 +211,7 @@ fn difference<'py>(a: &Bound<'py, PyAny>, b: &Bound<'py, PyAny>) -> PyResult<f64
         }
         let mut max = 0.0_f64;
         for (x, y) in a.try_iter()?.zip(b.try_iter()?) {
-            let d = difference(&x?, &y?)?;
-            if d > max {
-                max = d;
-            }
+            max = max.max(difference(&x?, &y?)?);
         }
         return Ok(max);
     }
@@ -203,17 +221,16 @@ fn difference<'py>(a: &Bound<'py, PyAny>, b: &Bound<'py, PyAny>) -> PyResult<f64
         }
         let mut max = 0.0_f64;
         for (key, item) in a.iter() {
-            let d = difference(&item, &b.get_item(key)?.unwrap())?;
-            if d > max {
-                max = d;
-            }
+            max = max.max(difference(&item, &b.get_item(key)?.unwrap())?);
         }
         return Ok(max);
     }
     let builtins = py.import("builtins")?;
     let number = PyTuple::new(py, [builtins.getattr("int")?, builtins.getattr("float")?])?;
     if a.is_instance(number.as_any())? && b.is_instance(number.as_any())? {
-        return Ok((a.extract::<f64>()? - b.extract::<f64>()?).abs());
+        let (a, b) = (a.extract::<f64>()?, b.extract::<f64>()?);
+        let same = a == b || (a.is_nan() && b.is_nan());
+        return Ok(if same { 0.0 } else { comparable((a - b).abs()) });
     }
     Ok(if a.eq(b).unwrap_or(false) {
         0.0
@@ -221,6 +238,7 @@ fn difference<'py>(a: &Bound<'py, PyAny>, b: &Bound<'py, PyAny>) -> PyResult<f64
         f64::INFINITY
     })
 }
+/// The largest finite size in `value`, which differences are measured relative to.
 fn magnitude(value: &Bound<'_, PyAny>) -> PyResult<f64> {
     let py = value.py();
     if is_tensor(value)? {
@@ -230,25 +248,20 @@ fn magnitude(value: &Bound<'_, PyAny>) -> PyResult<f64> {
         return value
             .call_method0("detach")?
             .call_method0("abs")?
+            .call_method1("nan_to_num", (0.0, 0.0, 0.0))?
             .call_method0("max")?
             .extract();
     }
     let mut max = 0.0_f64;
     if value.is_instance_of::<PyList>() || value.is_instance_of::<PyTuple>() {
         for item in value.try_iter()? {
-            let n = magnitude(&item?)?;
-            if n > max {
-                max = n;
-            }
+            max = max.max(magnitude(&item?)?);
         }
         return Ok(max);
     }
     if let Ok(dict) = value.cast::<PyDict>() {
         for (_, item) in dict.iter() {
-            let n = magnitude(&item)?;
-            if n > max {
-                max = n;
-            }
+            max = max.max(magnitude(&item)?);
         }
         return Ok(max);
     }
@@ -258,9 +271,67 @@ fn magnitude(value: &Bound<'_, PyAny>) -> PyResult<f64> {
             PyTuple::new(py, [builtins.getattr("int")?, builtins.getattr("float")?])?.as_any(),
         )?
     {
-        return Ok(value.extract::<f64>()?.abs());
+        let size = value.extract::<f64>()?.abs();
+        return Ok(if size.is_finite() { size } else { 0.0 });
     }
     Ok(0.0)
+}
+/// The difference between two results as a share of the first one's size.
+fn relative(a: &Bound<'_, PyAny>, b: &Bound<'_, PyAny>) -> PyResult<f64> {
+    Ok(difference(a, b)? / magnitude(a)?.max(1e-30))
+}
+/// How far apart two calls left copies of the same arguments.
+///
+/// A function that works in place returns nothing to compare: what it did is here. Objects
+/// are compared by their attributes, and whatever has none is taken to be unchanged.
+fn effect(
+    a: &Bound<'_, PyAny>,
+    b: &Bound<'_, PyAny>,
+    seen: &mut HashSet<(usize, usize)>,
+) -> PyResult<f64> {
+    if a.is(b) {
+        return Ok(0.0);
+    }
+    if !a.get_type().is(b.get_type()) {
+        return Ok(f64::INFINITY);
+    }
+    let builtins = a.py().import("builtins")?;
+    let mut plain = is_tensor(a)?;
+    for kind in ["int", "float", "str", "bytes"] {
+        plain = plain || a.is_instance(&builtins.getattr(kind)?)?;
+    }
+    if plain {
+        return relative(a, b);
+    }
+    if !seen.insert((a.as_ptr() as usize, b.as_ptr() as usize)) {
+        return Ok(0.0);
+    }
+    // Keys can be copied objects, equal only to themselves, so pairs go by position.
+    let parts = |value: &Bound<'_, PyAny>| -> PyResult<Option<Vec<Py<PyAny>>>> {
+        let items = if value.is_instance_of::<PyDict>() {
+            value.call_method0("items")?
+        } else if value.is_instance_of::<PyList>() || value.is_instance_of::<PyTuple>() {
+            value.clone()
+        } else {
+            return Ok(None);
+        };
+        let parts: PyResult<_> = items.try_iter()?.map(|item| Ok(item?.unbind())).collect();
+        parts.map(Some)
+    };
+    if let (Some(x), Some(y)) = (parts(a)?, parts(b)?) {
+        if x.len() != y.len() {
+            return Ok(f64::INFINITY);
+        }
+        let mut worst = 0.0_f64;
+        for (x, y) in x.iter().zip(&y) {
+            worst = worst.max(effect(x.bind(a.py()), y.bind(a.py()), seen)?);
+        }
+        return Ok(worst);
+    }
+    match (a.getattr("__dict__"), b.getattr("__dict__")) {
+        (Ok(a), Ok(b)) => effect(&a, &b, seen),
+        _ => Ok(0.0),
+    }
 }
 fn amplify<'py>(
     value: &Bound<'py, PyAny>,
@@ -333,44 +404,43 @@ enum Outcome {
     Value(Py<PyAny>),
     Raised(Py<PyAny>),
 }
-impl Outcome {
-    fn copy(&self, py: Python<'_>) -> Self {
-        match self {
-            Self::Value(value) => Self::Value(value.clone_ref(py)),
-            Self::Raised(value) => Self::Raised(value.clone_ref(py)),
-        }
-    }
+/// What a call gave back, and the arguments as it left them.
+struct Replay {
+    outcome: Outcome,
+    arguments: Py<PyAny>,
 }
 fn invoke<'py>(
     py: Python<'py>,
     function: &Bound<'py, PyAny>,
     args: &Bound<'py, PyAny>,
     kwargs: &Bound<'py, PyAny>,
-) -> PyResult<Outcome> {
-    match function.call(args.cast::<PyTuple>()?, Some(kwargs.cast::<PyDict>()?)) {
-        Ok(value) => Ok(Outcome::Value(value.unbind())),
+) -> PyResult<Replay> {
+    let outcome = match function.call(args.cast::<PyTuple>()?, Some(kwargs.cast::<PyDict>()?)) {
+        Ok(value) => Outcome::Value(value.unbind()),
         Err(error)
             if error.is_instance_of::<pyo3::exceptions::PyException>(py)
                 || error.is_instance_of::<pyo3::exceptions::PySystemExit>(py) =>
         {
-            Ok(Outcome::Raised(error.get_type(py).into_any().unbind()))
+            Outcome::Raised(error.get_type(py).into_any().unbind())
         }
-        Err(error) => Err(error),
-    }
+        Err(error) => return Err(error),
+    };
+    let arguments = PyTuple::new(py, [args, kwargs])?.into_any().unbind();
+    Ok(Replay { outcome, arguments })
 }
 struct PythonGuest<'py> {
     py: Python<'py>,
     module: Bound<'py, PyAny>,
-    recording: Rc<RefCell<Recording>>,
+    recording: Shared,
     baseline: Option<Py<PyAny>>,
     variant: Option<Py<PyAny>>,
     decorated: bool,
-    memos: HashMap<(bool, usize, String), Outcome>,
+    memos: HashMap<(bool, usize, String), Rc<Replay>>,
     dropped: Vec<String>,
 }
 impl Guest for PythonGuest<'_> {
     fn call_count(&self) -> usize {
-        self.recording.borrow().calls.len()
+        lock(&self.recording).calls.len()
     }
     fn dropped(&self) -> &[String] {
         &self.dropped
@@ -415,17 +485,19 @@ impl PythonGuest<'_> {
         memo: bool,
     ) -> PyResult<Option<f64>> {
         let py = self.py;
-        let recording = self.recording.borrow();
-        let (args, kwargs) = &recording.calls[call];
-        let (args, kwargs) = (args.bind(py), kwargs.bind(py));
+        let (args, kwargs) = {
+            let recording = lock(&self.recording);
+            let (args, kwargs) = &recording.calls[call];
+            (args.bind(py).clone(), kwargs.bind(py).clone())
+        };
         let (args, kwargs) = if let Some((_, factor, params)) = plan {
-            let (args, kwargs, changed) = transform(args, kwargs, factor, params)?;
+            let (args, kwargs, changed) = transform(&args, &kwargs, factor, params)?;
             if !changed {
                 return Ok(None);
             }
             (args, kwargs)
         } else {
-            (args.clone(), kwargs.clone())
+            (args, kwargs)
         };
         let key = (
             self.decorated,
@@ -433,7 +505,7 @@ impl PythonGuest<'_> {
             plan.map_or("rec", |p| p.0).to_string(),
         );
         let cached = if memo {
-            self.memos.get(&key).map(|v| v.copy(py))
+            self.memos.get(&key).cloned()
         } else {
             None
         };
@@ -456,16 +528,16 @@ impl PythonGuest<'_> {
                 Ok(value) => value,
                 Err(_) => return Ok(None),
             };
-            let outcome = invoke(
+            let replay = Rc::new(invoke(
                 py,
                 self.baseline.as_ref().unwrap().bind(py),
                 &baseline_args,
                 &baseline_kwargs,
-            )?;
+            )?);
             if memo {
-                self.memos.insert(key, outcome.copy(py));
+                self.memos.insert(key, replay.clone());
             }
-            outcome
+            replay
         };
         let function = if control {
             self.baseline.as_ref().unwrap()
@@ -473,17 +545,15 @@ impl PythonGuest<'_> {
             self.variant.as_ref().unwrap()
         };
         let actual = invoke(py, function.bind(py), &variant_args, &variant_kwargs)?;
-        match (expected, actual) {
-            (Outcome::Raised(a), Outcome::Raised(b)) if a.bind(py).is(b.bind(py)) => Ok(None),
-            (Outcome::Raised(_), _) | (_, Outcome::Raised(_)) => Ok(Some(f64::INFINITY)),
+        match (&expected.outcome, &actual.outcome) {
+            (Outcome::Raised(a), Outcome::Raised(b)) if a.is(b) => Ok(None),
             (Outcome::Value(a), Outcome::Value(b)) => {
-                let absolute = difference(a.bind(py), b.bind(py))?;
-                if absolute == 0.0 || absolute == f64::INFINITY {
-                    Ok(Some(absolute))
-                } else {
-                    Ok(Some(absolute / magnitude(a.bind(py))?.max(1e-30)))
-                }
+                let returned = relative(a.bind(py), b.bind(py))?;
+                let (a, b) = (&expected.arguments, &actual.arguments);
+                let left = effect(a.bind(py), b.bind(py), &mut HashSet::new())?;
+                Ok(Some(returned.max(left)))
             }
+            _ => Ok(Some(f64::INFINITY)),
         }
     }
 }
@@ -534,43 +604,69 @@ fn install<'py>(
     py: Python<'py>,
     module: &Bound<'py, PyAny>,
     qualname: &str,
-) -> PyResult<(Vec<Restore>, Rc<RefCell<Recording>>)> {
+) -> PyResult<(Vec<Restore>, Shared)> {
     let sites = sites(py, module, qualname)?;
     let (owner, name) = &sites[0];
     let raw = py
         .import("inspect")?
         .call_method1("getattr_static", (owner, name))?;
     let builtins = py.import("builtins")?;
-    let original = if raw.is_instance(&builtins.getattr("staticmethod")?)? {
+    // The recorder stands in for the plain function, inside whatever wrapped it: a bare
+    // recorder would be handed `self` by a static method, and never called by a property.
+    let kind = |name: &str| raw.is_instance(&builtins.getattr(name)?);
+    let method = kind("staticmethod")? || kind("classmethod")?;
+    let property = kind("property")?;
+    let original = if method {
         raw.getattr("__func__")?
+    } else if property {
+        raw.getattr("fget")?
     } else {
         owner.getattr(name)?
     };
-    let recording = Rc::new(RefCell::new(Recording::default()));
-    let original_for_wrapper = original.clone();
+    if !original.is_callable() {
+        return Err(pyo3::exceptions::PyLookupError::new_err(format!(
+            "{qualname} cannot be recorded"
+        )));
+    }
+    let recording = Shared::default();
     let recorder = Py::new(
         py,
         Recorder {
-            target: original.unbind(),
+            target: original.clone().unbind(),
             recording: recording.clone(),
         },
-    )?;
+    )?
+    .into_bound(py)
+    .into_any();
     py.import("functools")?
-        .call_method1("update_wrapper", (recorder.bind(py), original_for_wrapper))?;
+        .call_method1("update_wrapper", (&recorder, original))?;
+    let replacement = if method {
+        raw.get_type().call1((&recorder,))?
+    } else if property {
+        raw.call_method1("getter", (&recorder,))?
+    } else {
+        recorder
+    };
     let mut restores: Vec<Restore> = Vec::new();
-    for (owner, name) in sites {
-        let original = match owner.getattr(&name) {
-            Ok(value) => value,
+    for (index, (owner, name)) in sites.iter().enumerate() {
+        let original = if index == 0 {
+            Ok(raw.clone())
+        } else {
+            owner.getattr(name)
+        };
+        let installed = original.and_then(|original| {
+            owner.setattr(name, &replacement)?;
+            Ok(original)
+        });
+        match installed {
+            Ok(original) => {
+                restores.push((owner.clone().unbind(), name.clone(), original.unbind()))
+            }
             Err(error) => {
                 restore_all(py, restores)?;
                 return Err(error);
             }
-        };
-        if let Err(error) = owner.setattr(&name, recorder.bind(py)) {
-            restore_all(py, restores)?;
-            return Err(error);
         }
-        restores.push((owner.unbind(), name, original.unbind()));
     }
     Ok((restores, recording))
 }
@@ -591,7 +687,7 @@ fn record_many<'py>(
     module: &Bound<'py, PyAny>,
     names: &[String],
     tests: &[String],
-) -> PyResult<HashMap<String, Rc<RefCell<Recording>>>> {
+) -> PyResult<HashMap<String, Shared>> {
     let mut out = HashMap::new();
     for chunk in names.chunks(32) {
         let mut restores: Vec<Restore> = Vec::new();
@@ -667,7 +763,7 @@ pub fn equivalence_probe_guest(
             continue;
         }
         let recording = recordings.get(&name).cloned().unwrap_or_default();
-        let dropped = recording.borrow().dropped.clone();
+        let dropped = lock(&recording).dropped.clone();
         let mut guest = PythonGuest {
             py,
             module: module.clone(),
@@ -731,59 +827,12 @@ pub fn equivalence_probe_guest_cli(py: Python<'_>) -> PyResult<()> {
         .strip_suffix(".py")
         .ok_or_else(|| pyo3::exceptions::PyValueError::new_err("module must end in .py"))?
         .replace('/', ".");
-    let text = equivalence_probe_guest(py, module, &dotted, tests, names, 1e-6, 30.0, None)?;
     let report = report.ok_or_else(|| pyo3::exceptions::PyValueError::new_err("missing report"))?;
+    let text = equivalence_probe_guest(py, module, &dotted, tests, names, 1e-6, 30.0, None)?;
     std::fs::write(report, format!("{text}\n"))
         .map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))
 }
 
 #[cfg(test)]
-mod guest_tests {
-    use super::*;
-    #[test]
-    fn guest_records_pytest_tensors_and_measures_real_ablations() {
-        Python::initialize();
-        let root =
-            std::env::temp_dir().join(format!("forge-equivalence-guest-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
-        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("tests/fixtures/equivalence_guest");
-        for name in [
-            "equivalence_guest_fixture.py",
-            "test_equivalence_guest_fixture.py",
-        ] {
-            std::fs::copy(fixtures.join(name), root.join(name)).unwrap();
-        }
-        Python::attach(|py| {
-            let sys = py.import("sys").unwrap();
-            sys.getattr("path")
-                .unwrap()
-                .call_method1("insert", (0, root.to_str().unwrap()))
-                .unwrap();
-            let module = root.join("equivalence_guest_fixture.py");
-            let test = root.join("test_equivalence_guest_fixture.py");
-            let text = equivalence_probe_guest(
-                py,
-                module.to_str().unwrap(),
-                "equivalence_guest_fixture",
-                vec![test.to_str().unwrap().to_string()],
-                vec!["load_bearing".into(), "inert".into(), "Lane.forward".into()],
-                1e-6,
-                30.0,
-                None,
-            )
-            .unwrap();
-            let rows: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap();
-            assert!(rows.iter().any(|r| r["qualname"] == "Lane.forward"
-                && r["rule"] == "drop_clamp_min"
-                && r["verdict"] == "LIVE"));
-            assert!(rows.iter().any(|r| r["qualname"] == "load_bearing"
-                && r["rule"] == "drop_clamp_min"
-                && r["verdict"] == "LIVE"));
-            assert!(rows.iter().any(|r| r["qualname"] == "inert"
-                && r["rule"] == "drop_clamp_min"
-                && r["verdict"] == "NO_DIFFERENCE_OBSERVED"));
-        });
-        std::fs::remove_dir_all(root).unwrap();
-    }
-}
+#[path = "equivalence_guest_tests.rs"]
+mod guest_tests;

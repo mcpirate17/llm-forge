@@ -2,7 +2,7 @@
 //! LIVE on code that matters, no-difference on code that does not. Rules that have
 //! been measured and never discriminated live in `OPTIONAL` and are opt-in.
 
-use crate::engine::{named, params_of, Ablation, Ctx, Edit, Rule};
+use crate::engine::{descendants, named, params_of, Ablation, Ctx, Edit, Rule};
 use tree_sitter::Node;
 
 /// A sub-expression substitution has to stay on one line. Splicing a fragment that
@@ -14,6 +14,35 @@ fn inline(text: String) -> Option<String> {
     } else {
         Some(text)
     }
+}
+
+/// The source of `n`, bracketed unless it can stand anywhere as it is. Without the
+/// brackets `g(a + b) * 2` would become `a + b * 2`, a different sum.
+fn operand(ctx: &Ctx, n: Node) -> Option<String> {
+    let text = inline(ctx.text(n))?;
+    let atom = matches!(
+        n.kind(),
+        "identifier"
+            | "attribute"
+            | "call"
+            | "subscript"
+            | "string"
+            | "float"
+            | "true"
+            | "false"
+            | "none"
+            | "list"
+            | "tuple"
+            | "parenthesized_expression"
+    );
+    Some(if atom { text } else { format!("({text})") })
+}
+
+/// The statements of a block, without its comments.
+fn statements(body: Node) -> Vec<Node> {
+    let mut stmts = named(body);
+    stmts.retain(|s| s.kind() != "comment");
+    stmts
 }
 
 fn edit(start: usize, end: usize, replacement: &str) -> Edit {
@@ -62,7 +91,10 @@ fn emit(
 /// number of arguments, so any rule that reasons about argument *position* is
 /// unsound in its presence and must decline rather than guess.
 fn call_args<'t>(call: Node<'t>) -> Option<(Node<'t>, Vec<Node<'t>>, Vec<Node<'t>>, bool)> {
-    let list = call.child_by_field_name("arguments")?;
+    // `f(x for x in y)` has a generator here instead of a list of arguments.
+    let list = call
+        .child_by_field_name("arguments")
+        .filter(|list| list.kind() == "argument_list")?;
     let (mut pos, mut kw) = (Vec::new(), Vec::new());
     let mut splat = false;
     for c in named(list) {
@@ -93,24 +125,6 @@ fn span_with_comma(n: Node) -> (usize, usize) {
 }
 
 // ---------------------------------------------------------------- tensor methods
-
-/// `x.clamp(min=1e-6)` -> `x`. Each method gets its own rule name so the per-rule
-/// discrimination table stays readable; a single `drop_method` bucket hid the fact
-/// that `drop_contiguous` never once produced a difference.
-const METHODS: &[(&str, &str)] = &[
-    ("clamp", "drop_clamp"),
-    ("clamp_min", "drop_clamp_min"),
-    ("clamp_max", "drop_clamp_max"),
-    ("detach", "drop_detach"),
-    ("contiguous", "drop_contiguous"),
-    ("masked_fill", "drop_masked_fill"),
-    ("masked_fill_", "drop_masked_fill_"),
-    ("tril", "drop_tril"),
-    ("triu", "drop_triu"),
-    ("nan_to_num", "drop_nan_to_num"),
-    ("softmax", "drop_softmax"),
-    ("sigmoid", "drop_sigmoid"),
-];
 
 fn method_rule(ctx: &Ctx, n: Node, qual: &str, out: &mut Vec<Ablation>, want: &str, rule: &str) {
     if n.kind() != "call" {
@@ -145,11 +159,13 @@ fn method_rule(ctx: &Ctx, n: Node, qual: &str, out: &mut Vec<Ablation>, want: &s
     );
 }
 
+/// `x.clamp(min=1e-6)` -> `x`. Each method gets its own rule name so the per-rule
+/// discrimination table stays readable; a single `drop_method` bucket hid the fact
+/// that `drop_contiguous` never once produced a difference.
 macro_rules! method_rules {
-    ($(($fname:ident, $m:expr)),* $(,)?) => {
+    ($(($fname:ident, $method:literal)),* $(,)?) => {
         $(pub fn $fname(ctx: &Ctx, n: Node, q: &str, out: &mut Vec<Ablation>) {
-            let rule = METHODS.iter().find(|(m, _)| *m == $m).map(|(_, r)| *r).unwrap();
-            method_rule(ctx, n, q, out, $m, rule);
+            method_rule(ctx, n, q, out, $method, concat!("drop_", $method));
         })*
     };
 }
@@ -178,7 +194,7 @@ pub fn r_where(ctx: &Ctx, n: Node, q: &str, out: &mut Vec<Ablation>) {
     let Some(f) = n.child_by_field_name("function") else {
         return;
     };
-    if !ctx.text(f).ends_with("where") {
+    if ctx.text(f).rsplit('.').next() != Some("where") {
         return;
     }
     let Some((_, pos, _, splat)) = call_args(n) else {
@@ -187,7 +203,7 @@ pub fn r_where(ctx: &Ctx, n: Node, q: &str, out: &mut Vec<Ablation>) {
     if pos.len() != 3 || splat {
         return;
     }
-    let Some(keep) = inline(ctx.text(pos[1])) else {
+    let Some(keep) = operand(ctx, pos[1]) else {
         return;
     };
     emit(
@@ -214,11 +230,7 @@ pub fn r_normalisation(ctx: &Ctx, n: Node, q: &str, out: &mut Vec<Ablation>) {
     };
     let op_is_div = n
         .child_by_field_name("operator")
-        .map(|o| ctx.text(o) == "/")
-        .unwrap_or_else(|| {
-            let between = &ctx.src[l.end_byte()..r.start_byte()];
-            String::from_utf8_lossy(between).contains('/')
-        });
+        .is_some_and(|o| ctx.text(o) == "/");
     if !op_is_div || !ctx.text(r).contains("norm") {
         return;
     }
@@ -245,7 +257,7 @@ pub fn r_raise_guard(ctx: &Ctx, n: Node, q: &str, out: &mut Vec<Ablation>) {
     let Some(body) = n.child_by_field_name("consequence") else {
         return;
     };
-    let stmts = named(body);
+    let stmts = statements(body);
     if stmts.len() != 1 || stmts[0].kind() != "raise_statement" {
         return;
     }
@@ -304,7 +316,7 @@ pub fn r_unary_call(ctx: &Ctx, n: Node, q: &str, out: &mut Vec<Ablation>) {
     if pos.len() != 1 || !kw.is_empty() || splat {
         return;
     }
-    let Some(keep) = inline(ctx.text(pos[0])) else {
+    let Some(keep) = operand(ctx, pos[0]) else {
         return;
     };
     emit(
@@ -423,111 +435,78 @@ pub fn r_decorator(ctx: &Ctx, n: Node, q: &str, out: &mut Vec<Ablation>) {
 
 // ---------------------------------------------------------------- signatures
 
-fn is_reference(n: Node) -> bool {
-    // Climb out of destructuring patterns first: in `a, name = f()` the identifier's
-    // parent is a pattern list, not the assignment, so a parent-only check misses it.
-    let mut cur = n;
-    while let Some(p) = cur.parent() {
-        match p.kind() {
-            "pattern_list" | "tuple_pattern" | "list_pattern" | "as_pattern_target" => cur = p,
-            _ => break,
-        }
-    }
-    // `del a, b` nests the name under an expression list, so the parent check below
-    // never sees the delete. Nothing under a delete is a read, at any depth.
-    let mut up = Some(cur);
-    while let Some(a) = up {
-        match a.kind() {
-            "delete_statement" | "as_pattern_target" => return false,
-            "block" | "function_definition" | "module" => break,
-            _ => up = a.parent(),
-        }
-    }
-    let Some(p) = cur.parent() else { return true };
-    let is_field = |f: &str| {
-        p.child_by_field_name(f)
-            .map(|a| a.id() == cur.id())
-            .unwrap_or(false)
-    };
-    match p.kind() {
-        // `x.name` -- the attribute half is not a variable.
-        "attribute" => !p
-            .child_by_field_name("attribute")
-            .map(|a| a.id() == n.id())
-            .unwrap_or(false),
-        // `f(name=...)` -- the keyword half is not a variable.
-        "keyword_argument" => !is_field("name"),
-        // Every form that rebinds the name rather than reading it.
-        "assignment" | "augmented_assignment" => !is_field("left"),
-        "for_statement" | "for_in_clause" => !is_field("left"),
-        "named_expression" => !is_field("name"),
-        "as_pattern" => !is_field("alias"),
-        "function_definition" | "class_definition" => !is_field("name"),
-        "parameters"
-        | "lambda_parameters"
-        | "parameter"
-        | "default_parameter"
-        | "typed_default_parameter"
-        | "typed_parameter"
-        | "list_splat_pattern"
-        | "dictionary_splat_pattern" => false,
-        "global_statement" | "nonlocal_statement" | "delete_statement" => false,
-        "dotted_name" | "aliased_import" | "import_statement" | "import_from_statement" => false,
-        _ => true,
-    }
+/// Whether `name` is mentioned as a variable, not as an attribute or keyword.
+fn mentions(ctx: &Ctx, body: Node, name: &str) -> bool {
+    descendants(body).any(|n| {
+        // Looking a parent up searches down from the root, so do it only for the name.
+        n.kind() == "identifier"
+            && ctx.src[n.byte_range()] == *name.as_bytes()
+            && n.parent().and_then(|p| match p.kind() {
+                "attribute" => p.child_by_field_name("attribute"),
+                "keyword_argument" => p.child_by_field_name("name"),
+                _ => None,
+            }) != Some(n)
+    })
 }
 
-fn find_uses<'t>(ctx: &Ctx, body: Node<'t>, name: &str) -> Vec<Node<'t>> {
-    let mut hits = Vec::new();
-    let mut stack = vec![body];
-    while let Some(n) = stack.pop() {
-        if n.kind() == "identifier" && ctx.text(n) == name && is_reference(n) {
-            hits.push(n);
-        }
-        stack.extend(named(n));
-    }
-    hits
-}
-
-/// Pin a defaulted parameter to its default at every use, leaving the signature
-/// intact so no caller breaks. This asks the question a signature mutation should
-/// ask -- does passing anything else matter? -- without turning the mutant into a
-/// TypeError that every test kills for the wrong reason.
+/// Pin a defaulted parameter to its default by assigning it as the body starts. The
+/// signature stays intact, so no caller breaks. This asks the question a signature
+/// mutation should ask -- does passing anything else matter? -- without turning the
+/// mutant into a TypeError that every test kills for the wrong reason.
+///
+/// Rewriting each use instead would break the function for callers who never pass
+/// the parameter: `if x is None: x = []` followed by `return x` has to return the list.
 pub fn r_pin_parameter(ctx: &Ctx, n: Node, q: &str, out: &mut Vec<Ablation>) {
     if n.kind() != "function_definition" {
         return;
     }
-    let Some(body) = n.child_by_field_name("body") else {
+    let (Some(body), Some(params)) = (
+        n.child_by_field_name("body"),
+        n.child_by_field_name("parameters"),
+    ) else {
         return;
     };
-    for p in params_of(ctx, n) {
-        let Some(default) = p.default.clone() else {
+    let Some(first) = statements(body).into_iter().find(|s| !is_docstring(*s)) else {
+        return;
+    };
+    let start = first.start_byte();
+    let line = ctx.src[..start]
+        .iter()
+        .rposition(|&byte| byte == b'\n')
+        .map_or(0, |newline| newline + 1);
+    let before = String::from_utf8_lossy(&ctx.src[line..start]);
+    let separator = if before.trim().is_empty() {
+        format!("\n{before}")
+    } else {
+        "; ".to_owned()
+    };
+    let names: Vec<_> = params_of(ctx, n).into_iter().map(|p| p.name).collect();
+    for p in named(params) {
+        let (Some(name), Some(value)) = (
+            p.child_by_field_name("name"),
+            p.child_by_field_name("value"),
+        ) else {
             continue;
         };
-        let uses = find_uses(ctx, body, &p.name);
-        if uses.is_empty() {
+        let name = ctx.text(name);
+        // In the body, a default that names a parameter would read the argument.
+        let shadowed = names.iter().any(|param| mentions(ctx, value, param));
+        if shadowed || !mentions(ctx, body, &name) {
             continue;
         }
-        if uses
-            .len()
-            .saturating_mul(default.len() + std::mem::size_of::<Edit>())
-            > 2 * 1024 * 1024
-        {
-            ctx.fail_budget();
-            return;
-        }
-        let edits = uses
-            .iter()
-            .map(|u| edit(u.start_byte(), u.end_byte(), &default))
-            .collect();
+        let default = ctx.text(value);
         emit(
             out,
             "pin_parameter_to_default",
             q,
             ctx,
             n,
-            format!("parameter {} pinned to {}", p.name, default),
-            edits,
+            format!("parameter {name} pinned to {default}"),
+            vec![edit(
+                start,
+                start,
+                &format!("{name} = ({default}){separator}"),
+            )],
         );
     }
 }
@@ -597,17 +576,18 @@ fn body_indent(ctx: &Ctx, body: Node) -> String {
     " ".repeat(ctx.col(body).max(4))
 }
 
+fn is_docstring(statement: Node) -> bool {
+    statement.kind() == "expression_statement"
+        && named(statement)
+            .first()
+            .is_some_and(|value| value.kind() == "string")
+}
+
 fn is_trivial(ctx: &Ctx, body: Node) -> bool {
-    let stmts = named(body);
-    stmts.iter().all(|s| {
-        s.kind() == "pass_statement"
-            || (s.kind() == "expression_statement"
-                && named(*s)
-                    .first()
-                    .map(|c| c.kind() == "string")
-                    .unwrap_or(false))
-    }) || stmts.is_empty()
-        || ctx.text(body).len() < 12
+    ctx.text(body).len() < 12
+        || statements(body)
+            .into_iter()
+            .all(|s| s.kind() == "pass_statement" || is_docstring(s))
 }
 
 /// Replace a whole function body with `return None`. This is the strongest question
@@ -699,3 +679,31 @@ pub const OPTIONAL: &[(&str, Rule)] = &[
     ("drop_contiguous", r_contiguous),
     ("ablate_function_to_passthrough", r_ablate_to_passthrough),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::engine::{parse, tests::context};
+
+    #[test]
+    fn a_proposal_is_charged_for_its_text_and_its_records() {
+        let limit = 8 * 1024 * 1024;
+        let size = "rule".len()
+            + "qualname".len()
+            + "description".len()
+            + std::mem::size_of::<Ablation>()
+            + 2 * std::mem::size_of::<Edit>()
+            + "abc".len();
+        for (used, fits) in [(limit - size, 1), (limit - size + 1, 0)] {
+            let ctx = context("x");
+            let tree = parse("x").unwrap();
+            assert!(ctx.admit(0, used));
+            let mut out = Vec::new();
+            let edits = vec![edit(0, 1, "ab"), edit(1, 1, "c")];
+            let description = "description".to_owned();
+            let node = tree.root_node();
+            emit(&mut out, "rule", "qualname", &ctx, node, description, edits);
+            assert_eq!(out.len(), fits);
+        }
+    }
+}

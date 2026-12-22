@@ -175,3 +175,9 @@ fn the_tally_counts_items_not_findings() {
     assert_eq!(t["NOT_EXERCISED"], 1);
     assert_eq!(t["NO_DIFFERENCE_OBSERVED"], 1);
 }
+
+#[test]
+fn an_id_never_changes_because_saved_ledgers_hold_it() {
+    let items = aggregate(&[f("conductor/a.py", "run", "NOT_EXERCISED", "r", 1)]);
+    assert_eq!(items[0].id, "7d714ac2e4790cb2");
+}

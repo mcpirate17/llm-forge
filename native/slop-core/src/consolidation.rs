@@ -1,17 +1,17 @@
-use pyo3::exceptions::{PyRuntimeError, PySyntaxError, PyValueError};
+use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
 use sha1::{Digest, Sha1};
-use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
-use std::fs;
-use std::path::PathBuf;
 
 use crate::file_families::{
     abstraction_upper_bound, compare, minhash_signature, Profile, Similarity,
 };
 use crate::file_profiles::{function_profile, module_bindings, normalized_function_hash};
-use crate::python_ast::{ast_children, ast_fields, is_ast, list_items, string_attr, type_name};
+use crate::python_ast::{
+    ast_children, ast_fields, check_depth, is_ast, is_docstring, list_items, load_files,
+    parse_file, string_attr, type_name, unless_too_deep, PythonFile,
+};
 
 const HIGH_RISK_PARTS: [&str; 5] = ["generator", "mechanisms", "models", "ops", "synthesis"];
 
@@ -24,59 +24,6 @@ struct Record {
     node_hash: String,
     tokens: usize,
     source: String,
-}
-
-struct LoadedSource {
-    path: PathBuf,
-    relative: String,
-    source: String,
-}
-
-fn universal_newlines(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes)
-        .replace("\r\n", "\n")
-        .replace('\r', "\n")
-}
-
-fn load_sources(paths: Vec<String>, repo: String) -> Result<(Vec<LoadedSource>, usize), String> {
-    let repo = PathBuf::from(repo);
-    let mut loaded = Vec::with_capacity(paths.len());
-    let mut unparsable = 0;
-    for raw_path in paths {
-        let path = PathBuf::from(raw_path);
-        let bytes = match fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(_) => {
-                unparsable += 1;
-                continue;
-            }
-        };
-        let relative = path
-            .strip_prefix(&repo)
-            .map_err(|_| {
-                format!(
-                    "consolidation path {} is outside repository {}",
-                    path.display(),
-                    repo.display()
-                )
-            })?
-            .to_string_lossy()
-            .replace('\\', "/");
-        loaded.push(LoadedSource {
-            path,
-            relative,
-            source: universal_newlines(&bytes),
-        });
-    }
-    Ok((loaded, unparsable))
-}
-
-fn is_docstring(node: &Bound<'_, PyAny>) -> PyResult<bool> {
-    if type_name(node)? != "Expr" {
-        return Ok(false);
-    }
-    let value = node.getattr("value")?;
-    Ok(type_name(&value)? == "Constant" && value.getattr("value")?.extract::<String>().is_ok())
 }
 
 fn count_list(value: &Bound<'_, PyAny>, strip_docstring: bool) -> PyResult<usize> {
@@ -169,23 +116,19 @@ fn source_segment(source: &str, node: &Bound<'_, PyAny>) -> PyResult<String> {
 
 fn extract_records(
     tree: &Bound<'_, PyAny>,
-    file: &LoadedSource,
+    file: &PythonFile,
     min_lines: usize,
     profiles: Option<&Bound<'_, PyList>>,
 ) -> PyResult<Vec<Record>> {
-    let mut output = Vec::new();
-    let bindings = if profiles.is_some() {
-        module_bindings(tree)?
-    } else {
-        BTreeMap::new()
-    };
-    let mut queue = VecDeque::from([(tree.clone(), String::new())]);
-    while let Some((node, parent)) = queue.pop_front() {
+    // Walk first, extract second: extraction recurses, so the depth of the whole
+    // file has to be known to be safe before any of it starts.
+    let mut functions = Vec::new();
+    let mut queue = VecDeque::from([(tree.clone(), String::new(), 0)]);
+    while let Some((node, parent, depth)) = queue.pop_front() {
+        check_depth(depth)?;
         let kind = type_name(&node)?;
-        let qualified = if matches!(
-            kind.as_str(),
-            "FunctionDef" | "AsyncFunctionDef" | "ClassDef"
-        ) {
+        let function = matches!(kind.as_str(), "FunctionDef" | "AsyncFunctionDef");
+        let qualified = if function || kind == "ClassDef" {
             let name = string_attr(&node, "name")?;
             if parent.is_empty() {
                 name
@@ -198,14 +141,20 @@ fn extract_records(
         queue.extend(
             ast_children(&node)?
                 .into_iter()
-                .map(|child| (child, qualified.clone())),
+                .map(|child| (child, qualified.clone(), depth + 1)),
         );
-        if !matches!(
-            type_name(&node)?.as_str(),
-            "FunctionDef" | "AsyncFunctionDef"
-        ) {
-            continue;
+        if function {
+            functions.push((node, qualified));
         }
+    }
+
+    let bindings = if profiles.is_some() {
+        module_bindings(tree)?
+    } else {
+        BTreeMap::new()
+    };
+    let mut output = Vec::new();
+    for (node, qualified) in functions {
         let line_start: usize = node.getattr("lineno")?.extract()?;
         let line_end = node
             .getattr("end_lineno")?
@@ -288,7 +237,7 @@ fn scope(cluster: &Cluster) -> (HashSet<String>, bool, bool, bool, bool) {
     let roots: HashSet<&str> = cluster
         .sites
         .iter()
-        .filter_map(|site| site.file.split('/').next())
+        .map(|site| site.file.split_once('/').map_or("", |(root, _)| root))
         .collect();
     let names: HashSet<String> = cluster
         .sites
@@ -435,36 +384,38 @@ fn build(records: Vec<Record>) -> Vec<Cluster> {
         clusters.push(cluster);
     }
     clusters.sort_by(|left, right| {
-        right
-            .value_score
-            .cmp(&left.value_score)
-            .then_with(|| {
-                let left_bytes = left.tokens * left.sites.len().saturating_sub(1);
-                let right_bytes = right.tokens * right.sites.len().saturating_sub(1);
-                right_bytes.cmp(&left_bytes)
-            })
-            .then(Ordering::Equal)
+        right.value_score.cmp(&left.value_score).then_with(|| {
+            let left_bytes = left.tokens * left.sites.len().saturating_sub(1);
+            let right_bytes = right.tokens * right.sites.len().saturating_sub(1);
+            right_bytes.cmp(&left_bytes)
+        })
     });
     clusters
 }
 
+/// The deepest folder holding every file: empty for files side by side at the top
+/// of the repository, `None` when they only meet there from different folders.
 fn common_parent(files: &[String]) -> Option<String> {
-    let first_parent: Vec<&str> = parent(&files[0])
-        .split('/')
-        .filter(|part| !part.is_empty())
-        .collect();
-    let mut common_len = first_parent.len();
-    for file in &files[1..] {
-        let parts: Vec<&str> = parent(file)
+    let parts = |file: &str| -> Vec<String> {
+        parent(file)
             .split('/')
             .filter(|part| !part.is_empty())
-            .collect();
-        common_len = common_len.min(parts.len());
-        while common_len > 0 && first_parent[..common_len] != parts[..common_len] {
-            common_len -= 1;
-        }
+            .map(str::to_owned)
+            .collect()
+    };
+    let first = parts(files.first()?);
+    let mut shared = first.len();
+    let mut same_folder = true;
+    for file in &files[1..] {
+        let other = parts(file);
+        same_folder &= other == first;
+        shared = first[..shared]
+            .iter()
+            .zip(&other)
+            .take_while(|(left, right)| left == right)
+            .count();
     }
-    (common_len > 0).then(|| first_parent[..common_len].join("/"))
+    (shared > 0 || same_folder).then(|| first[..shared].join("/"))
 }
 
 fn purpose_stem(files: &[String]) -> String {
@@ -498,8 +449,8 @@ fn suggested_home(sites: &[Record]) -> Option<String> {
     let mut files: Vec<String> = sites.iter().map(|site| site.file.clone()).collect();
     files.sort();
     files.dedup();
-    if files.len() == 1 {
-        return Some(files[0].clone());
+    if files.len() < 2 {
+        return files.pop();
     }
     let existing: Vec<&String> = files
         .iter()
@@ -511,8 +462,11 @@ fn suggested_home(sites: &[Record]) -> Option<String> {
     if existing.len() == 1 {
         return Some(existing[0].clone());
     }
-    let common = common_parent(&files)?;
-    Some(format!("{common}/_{}.py", purpose_stem(&files)))
+    let name = format!("_{}.py", purpose_stem(&files));
+    Some(match common_parent(&files)?.as_str() {
+        "" => name,
+        common => format!("{common}/{name}"),
+    })
 }
 
 fn assignment(clusters: &[(String, Vec<Record>)], batch_size: usize) -> Vec<(String, isize)> {
@@ -609,27 +563,29 @@ fn collect_profiles(
     with_profiles: bool,
 ) -> PyResult<(Py<PyList>, Py<PyList>, usize)> {
     let (files, mut unparsable) = py
-        .detach(move || load_sources(paths, repo))
+        .detach(move || load_files(paths, repo))
         .map_err(pyo3::exceptions::PyValueError::new_err)?;
     let ast = py.import("ast")?;
     let output = PyList::empty(py);
     let profiles = PyList::empty(py);
     for file in files {
-        let tree = match ast.call_method1("parse", (&file.source, file.path.to_string_lossy())) {
-            Ok(tree) => tree,
-            Err(error) if error.is_instance_of::<PySyntaxError>(py) => {
-                unparsable += 1;
-                continue;
-            }
-            Err(error) => return Err(error),
+        let Some(tree) = parse_file(&ast, &file)? else {
+            unparsable += 1;
+            continue;
         };
-        let records = extract_records(&tree, &file, min_lines, with_profiles.then_some(&profiles))
-            .map_err(|error| {
-                PyRuntimeError::new_err(format!(
-                    "native consolidation extraction failed for {}: {error}",
-                    file.relative
-                ))
-            })?;
+        // A file that fails part-way must leave none of its profiles behind.
+        let file_profiles = PyList::empty(py);
+        let records = extract_records(
+            &tree,
+            &file,
+            min_lines,
+            with_profiles.then_some(&file_profiles),
+        );
+        let Some(records) = unless_too_deep(py, records, "consolidation", &file.relative)? else {
+            unparsable += 1;
+            continue;
+        };
+        profiles.call_method1("extend", (file_profiles,))?;
         for record in &records {
             output.append(record_to_dict(py, record)?)?;
         }
@@ -873,10 +829,10 @@ fn candidate_pairs(
                 .saturating_mul(members.len().saturating_sub(1))
                 / 2;
         }
-        let leaves = if !exhaustive && members.len() > max_bucket {
-            refine_bucket(members, &signatures, max_bucket, &mut coverage)
-        } else {
+        let leaves = if exhaustive {
             vec![members.clone()]
+        } else {
+            refine_bucket(members, &signatures, max_bucket, &mut coverage)
         };
         for leaf in leaves {
             if !admit_pairs(
@@ -1151,3 +1107,7 @@ pub(crate) fn audit_consolidation_evidence(
         )
     }))
 }
+
+#[cfg(test)]
+#[path = "consolidation_tests.rs"]
+pub(crate) mod tests;
