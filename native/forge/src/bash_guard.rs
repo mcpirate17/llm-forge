@@ -31,6 +31,7 @@ const REASON_PIP: &str = "BLOCKED: Use 'uv pip install' instead of raw pip.";
 struct FallbackPattern {
     regex: &'static LazyLock<Regex>,
     label: &'static str,
+    irreversible: bool,
 }
 
 static GIT_PUSH_PREFIX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"git\s+push\s+").unwrap());
@@ -82,22 +83,27 @@ static FALLBACK_PATTERNS: LazyLock<Vec<FallbackPattern>> = LazyLock::new(|| {
         FallbackPattern {
             regex: &FALLBACK_RESET_HARD,
             label: "git reset --hard",
+            irreversible: true,
         },
         FallbackPattern {
             regex: &FALLBACK_GIT_CLEAN,
             label: "git clean -fd",
+            irreversible: true,
         },
         FallbackPattern {
             regex: &FALLBACK_RM_DANGER,
             label: "recursive delete of a dangerous target",
+            irreversible: true,
         },
         FallbackPattern {
             regex: &FALLBACK_PIP,
             label: "raw pip install",
+            irreversible: false,
         },
         FallbackPattern {
             regex: &FALLBACK_PYTHON_PIP,
             label: "raw python -m pip install",
+            irreversible: false,
         },
     ]
 });
@@ -234,8 +240,9 @@ fn shell_c_payload(args: &[String]) -> Option<&str> {
     None
 }
 
-/// Return a block reason for one command's argv, or `None` to allow.
-pub(crate) fn check_command(argv: &[String]) -> Option<String> {
+/// Return a block reason for one command's argv, or `None` to allow. With
+/// `only_irreversible`, only lasting damage counts (see [`irreversible`]).
+pub(crate) fn check_command(argv: &[String], only_irreversible: bool) -> Option<String> {
     let argv = unwrap_command(argv);
     if argv.is_empty() {
         return None;
@@ -246,7 +253,11 @@ pub(crate) fn check_command(argv: &[String]) -> Option<String> {
     // bash -c / bash -lc "<payload>" -- re-check the payload as its own command line.
     if SHELL_RUNNERS.contains(&exe.as_str()) {
         if let Some(payload) = shell_c_payload(args) {
-            return check(payload);
+            return if only_irreversible {
+                irreversible(payload)
+            } else {
+                check(payload)
+            };
         }
     }
 
@@ -289,6 +300,10 @@ pub(crate) fn check_command(argv: &[String]) -> Option<String> {
         }
     }
 
+    if only_irreversible {
+        return None;
+    }
+
     if exe == "pip" && args.first().map(|a| a == "install").unwrap_or(false) {
         return Some(REASON_PIP.to_string());
     }
@@ -308,9 +323,17 @@ pub(crate) fn check_command(argv: &[String]) -> Option<String> {
 
 /// Return a block reason for a full command line, or `None` to allow.
 pub fn check(command: &str) -> Option<String> {
-    if let Some(reason) = inspection_guard::check(command) {
-        return Some(reason);
-    }
+    inspection_guard::check(command).or_else(|| check_line(command, false))
+}
+
+/// The commands that destroy work beyond recovery: force push, hard reset,
+/// `git clean` and recursive deletes outside the project. These block even in
+/// `FORGE_MODE=warn`, wherever they sit in the command line.
+pub fn irreversible(command: &str) -> Option<String> {
+    check_line(command, true)
+}
+
+fn check_line(command: &str, only_irreversible: bool) -> Option<String> {
     let tokens = match posix_shlex::tokenize(command, posix_shlex::PUNCTUATION_CHARS_FULL) {
         Ok(tokens) => tokens,
         Err(_) => {
@@ -322,6 +345,9 @@ pub fn check(command: &str) -> Option<String> {
                 );
             }
             for pattern in FALLBACK_PATTERNS.iter() {
+                if only_irreversible && !pattern.irreversible {
+                    continue;
+                }
                 if pattern.regex.is_match(command) {
                     return Some(format!(
                         "BLOCKED ({}): command could not be parsed, matched conservatively.",
@@ -334,7 +360,7 @@ pub fn check(command: &str) -> Option<String> {
     };
 
     for argv in split_commands(&tokens) {
-        if let Some(reason) = check_command(&argv) {
+        if let Some(reason) = check_command(&argv, only_irreversible) {
             return Some(reason);
         }
     }
@@ -392,6 +418,30 @@ mod tests {
         assert!(!blocked(
             "python3 -m research.tools.rotate_current_work --apply"
         ));
+    }
+
+    #[test]
+    fn irreversible_finds_only_lasting_damage_wherever_it_sits() {
+        for command in [
+            "git push --force origin master",
+            "pip install numpy && git reset --hard",
+            "bash -c 'pip install x; git clean -fd'",
+            "rg foo; rm -rf ~/important",
+            "git reset --hard 'unterminated",
+            "git push --force 'unterminated",
+        ] {
+            assert!(irreversible(command).is_some(), "{command}");
+        }
+        for command in [
+            "pip install numpy",
+            "python3 -m pip install numpy",
+            "pip install 'unterminated",
+            "rg -n foo .",
+            "rm -rf ./build",
+            "git push --force-with-lease",
+        ] {
+            assert!(irreversible(command).is_none(), "{command}");
+        }
     }
 
     #[test]

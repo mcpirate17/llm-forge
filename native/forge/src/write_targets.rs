@@ -1186,4 +1186,31 @@ mod tests {
             vec![OPAQUE_WRITE.to_string()]
         );
     }
+
+    #[test]
+    fn stacked_heredocs_consume_their_own_terminators() {
+        let (kept, bodies) = split_heredocs("cat <<A <<B > out\none\nA\ntwo\nB\nrm b.py");
+        assert_eq!(kept, "cat <<A <<B > out\nrm b.py");
+        let texts: Vec<&str> = bodies.iter().map(|(_, body)| body.as_str()).collect();
+        assert_eq!(texts, ["one", "two"]);
+    }
+
+    #[test]
+    fn a_backslash_escapes_a_quote_only_inside_double_quotes() {
+        assert!(heredoc_delimiters(r#"echo "a\" <<X""#, None).0.is_empty());
+        assert_eq!(heredoc_delimiters(r"echo 'a\' <<X", None).0, ["X"]);
+    }
+
+    #[test]
+    fn a_trailing_rsync_option_value_is_not_the_destination() {
+        assert_eq!(write_targets("rsync a.py b.py --exclude c.py"), ["b.py"]);
+    }
+
+    #[test]
+    fn for_loop_values_lose_either_kind_of_quote() {
+        assert_eq!(
+            write_targets(r#"for f in "a.py" 'b.py'; do rm "$f"; done"#),
+            ["a.py", "b.py"]
+        );
+    }
 }

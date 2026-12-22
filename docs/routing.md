@@ -346,6 +346,20 @@ Any value other than `"warn"` or `"enforce"` prints one stderr line
 and behaves as `enforce` -- an unrecognized value must never silently
 relax enforcement.
 
+**Forge never approves a command** (`hook_protocol.rs`), in either mode. A
+command that passes the guards gets no `permissionDecision`, so the client
+still asks when its own settings say to. The exception is a routed agent
+dispatch whose model Forge fills in, which the client applies as an allow.
+
+**Guards** (`warn_mode.rs`): a denial from the claim, graph-use, whole-file
+read, current-work, search-bounds or raw-pip guard becomes
+`additionalContext: "forge warn-only: not blocked, continuing -- <reason>"`,
+shown once per kind and session. The answer carries no `permissionDecision`,
+so the client's own permission prompts still apply. Four shell commands keep
+blocking in both modes because their damage cannot be undone: force push,
+`git reset --hard`, `git clean`, and recursive deletes outside the project.
+A malformed hook payload is also still refused.
+
 **Routing** (`route::hook_outcome_for_agent`): a verdict that would have
 denied the dispatch instead allows it, with
 `additionalContext: "forge warn-only: would deny -- <reason>"` and no

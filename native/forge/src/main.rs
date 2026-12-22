@@ -73,6 +73,7 @@ mod task_run;
 mod tasks;
 mod telemetry;
 mod tool_quiet;
+mod warn_mode;
 mod workspace_hygiene;
 mod workspace_runtime;
 use forge::write_targets;

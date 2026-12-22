@@ -11,6 +11,9 @@ pub enum Protocol {
 }
 
 pub fn project(protocol: Protocol, event: &str, answer: &Value) -> Value {
+    if protocol == Protocol::Claude && event == "PreToolUse" {
+        return without_approval(answer);
+    }
     if protocol != Protocol::Codex || !matches!(event, "PreToolUse" | "PostToolUse") {
         return answer.clone();
     }
@@ -33,10 +36,7 @@ pub fn project(protocol: Protocol, event: &str, answer: &Value) -> Value {
     specific.retain(|key, _| allowed.contains(&key.as_str()));
     if event == "PreToolUse" {
         match specific.get("permissionDecision").and_then(Value::as_str) {
-            Some("allow") if !specific.contains_key("updatedInput") => {
-                specific.remove("permissionDecision");
-                specific.remove("permissionDecisionReason");
-            }
+            Some("allow") => drop_approval(&mut specific),
             Some("ask") => {
                 specific.insert("permissionDecision".into(), Value::String("deny".into()));
                 specific.entry("permissionDecisionReason").or_insert_with(|| Value::String(
@@ -67,6 +67,30 @@ pub fn project(protocol: Protocol, event: &str, answer: &Value) -> Value {
         out.insert("hookSpecificOutput".into(), Value::Object(specific));
     }
     Value::Object(out)
+}
+
+/// Passing Forge's guards is not permission to run: an "allow" would skip the
+/// client's own prompt. Only an input rewrite keeps it, because the client
+/// applies the rewrite with that decision.
+fn without_approval(answer: &Value) -> Value {
+    let mut answer = answer.clone();
+    if let Some(specific) = answer
+        .get_mut("hookSpecificOutput")
+        .and_then(Value::as_object_mut)
+        .filter(|specific| {
+            specific.get("permissionDecision").and_then(Value::as_str) == Some("allow")
+        })
+    {
+        drop_approval(specific);
+    }
+    answer
+}
+
+fn drop_approval(specific: &mut Map<String, Value>) {
+    if !specific.contains_key("updatedInput") {
+        specific.remove("permissionDecision");
+        specific.remove("permissionDecisionReason");
+    }
 }
 
 #[cfg(test)]
@@ -101,12 +125,35 @@ mod tests {
     fn plain_allows_are_quiet_but_input_rewrites_remain_explicit() {
         let mut answer = json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow", "permissionDecisionReason":"fine"}});
         assert_eq!(project(Protocol::Codex, "PreToolUse", &answer), json!({}));
-        answer["hookSpecificOutput"]["updatedInput"] = json!({"model":"fixture"});
-        let output = project(Protocol::Codex, "PreToolUse", &answer);
-        assert_eq!(output["hookSpecificOutput"]["permissionDecision"], "allow");
         assert_eq!(
-            output["hookSpecificOutput"]["updatedInput"],
-            json!({"model":"fixture"})
+            project(Protocol::Claude, "PreToolUse", &answer),
+            json!({"hookSpecificOutput":{"hookEventName":"PreToolUse"}})
+        );
+        answer["hookSpecificOutput"]["updatedInput"] = json!({"model":"fixture"});
+        for protocol in [Protocol::Claude, Protocol::Codex] {
+            let output = project(protocol, "PreToolUse", &answer);
+            assert_eq!(output["hookSpecificOutput"]["permissionDecision"], "allow");
+            assert_eq!(
+                output["hookSpecificOutput"]["updatedInput"],
+                json!({"model":"fixture"})
+            );
+        }
+    }
+
+    #[test]
+    fn claude_keeps_advice_denials_and_questions_but_never_an_approval() {
+        let advice = json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"allow","additionalContext":"note"}});
+        assert_eq!(
+            project(Protocol::Claude, "PreToolUse", &advice),
+            json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":"note"}})
+        );
+        for decision in ["deny", "ask"] {
+            let answer = json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":decision,"permissionDecisionReason":"why"}});
+            assert_eq!(project(Protocol::Claude, "PreToolUse", &answer), answer);
+        }
+        assert_eq!(
+            project(Protocol::Claude, "PreToolUse", &Value::Null),
+            Value::Null
         );
     }
 
