@@ -1,30 +1,20 @@
 #![cfg(feature = "python-compat-tests")]
 //! Dead-test audit root, report, and Python/native error contracts.
 
+#[path = "python_contracts/git_fixture_support.rs"]
+#[allow(dead_code)]
+mod git_fixture_support;
 #[path = "python_contracts/support.rs"]
 #[allow(dead_code)]
 mod support;
 
+use git_fixture_support::git;
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyModule};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 use support::{assert_error, module, path, text, AttrPatch, Case};
-
-fn git(root: &Path, args: &[&str]) {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(root)
-        .output()
-        .expect("run fixture git");
-    assert!(
-        output.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
 
 fn init_repo(root: &Path) {
     fs::create_dir_all(root).unwrap();
