@@ -102,7 +102,8 @@ This is a public repository built to make agent work cheaper. A file nobody read
 every later agent that indexes, greps or loads it. `make docs-check` enforces the rules
 below; `make local-check` runs it on every change. Run `make hooks` once in a new clone:
 it switches on the commit hook in `.githooks/`, which runs the same check before every
-commit, so a breach stops at the commit that makes it.
+commit, so a breach stops at the commit that makes it. The hook leaves out one rule, the
+on-disk size of the ignored report folders, which no commit can change.
 
 - **A page under `docs/` says how something works now.** No date in its name, and no
   status, history, handoff, migration or retirement diary. How the work went belongs in

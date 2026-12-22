@@ -2,4 +2,6 @@
 # Refuse a commit that breaks the documentation and research rules in AGENTS.md.
 # Off until `make hooks` points this clone's core.hooksPath at this directory.
 # Git runs it from the top of the working tree.
-exec scripts/check-docs
+# Ignored output on disk (a mutation run, say) must not block an unrelated commit;
+# `make local-check` still holds the report folders to their size.
+CHECK_DOCS_TRACKED_ONLY=1 exec scripts/check-docs

@@ -4,6 +4,8 @@
 # research files". Run it with `make docs-check`.
 #
 # Usage: scripts/check-docs [ROOT]     ROOT defaults to this repository.
+# CHECK_DOCS_TRACKED_ONLY=1 skips the on-disk size of the report folders, which
+# no commit can change; the commit hook sets it.
 set -euo pipefail
 export LC_ALL=C
 
@@ -152,6 +154,7 @@ if [ "$research_bytes" -gt "$MAX_RESEARCH_BYTES" ]; then
   echo "research/ holds $research_bytes tracked bytes; the budget is $MAX_RESEARCH_BYTES" >> "$tmp/found"
 fi
 for scratch in research/reports .forge/reports; do
+  [ -z "${CHECK_DOCS_TRACKED_ONLY:-}" ] || break
   [ -d "$scratch" ] || continue
   scratch_mb="$(du -sm "$scratch" | cut -f1)"
   if [ "$scratch_mb" -gt "$MAX_SCRATCH_MB" ]; then
