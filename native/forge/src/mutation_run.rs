@@ -268,6 +268,7 @@ fn open_receipt(
         "manifest": manifest,
         "manifest_sha256": campaign.manifest_sha256,
         "runner_kind": RUNNER_KIND,
+        "runner_results_version": conductor_native::mutation_runner_version::RUNNER_RESULTS_VERSION,
         "native_runner": native_runner(stamp)?,
         "language": campaign.language,
         "mutation_engine": campaign.mutation_engine,

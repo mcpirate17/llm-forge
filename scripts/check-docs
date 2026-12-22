@@ -14,7 +14,7 @@ export LC_ALL=C
 # in its description. Prefer replacing or deleting something first.
 MAX_DOC_PAGES=20          # Markdown pages under docs/
 MAX_PAGE_BYTES=36000      # one Markdown page under docs/
-MAX_DOCS_BYTES=1200000    # every tracked file under docs/
+MAX_DOCS_BYTES=980000     # every tracked file under docs/
 MAX_RESEARCH_BYTES=250000 # every tracked file under research/
 MAX_SCRATCH_MB=64         # everything on disk under each report folder, tracked or not
 

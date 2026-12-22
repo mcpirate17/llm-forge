@@ -218,7 +218,11 @@ pub struct Snapshot {
 impl Snapshot {
     /// Build a clean snapshot without writing objects into the host repository.
     pub fn create(repo: &Path) -> Result<Self, String> {
-        let mut snapshot = Self::allocate(&env::temp_dir())?;
+        Self::create_in(&env::temp_dir(), repo)
+    }
+
+    fn create_in(parent: &Path, repo: &Path) -> Result<Self, String> {
+        let mut snapshot = Self::allocate(parent)?;
         snapshot.populate(repo)?;
         Ok(snapshot)
     }

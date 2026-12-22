@@ -69,8 +69,9 @@ A schema-2 receipt records per step the wall time, child CPU time, peak process 
 
 - dated or diary-style page names under `docs/`;
 - links that do not resolve (including their `#heading`), and `docs/` pages that `docs/README.md` does not link;
-- more than 84 Markdown pages under `docs/`, a page over 60,000 bytes, tracked `docs/` over 1,750,000 bytes or tracked `research/` over 1,200,000 bytes;
-- data files under `docs/` or `research/` that no page or source file cites by path.
+- more pages under `docs/`, a larger page, or more tracked bytes under `docs/` or `research/` than the budgets at the top of `scripts/check-docs` allow;
+- data files under `docs/` or `research/` that no page or source file cites by path;
+- a home-directory path (`/home/<name>`, `/Users/<name>`) in a page.
 
 ## Commit hook
 

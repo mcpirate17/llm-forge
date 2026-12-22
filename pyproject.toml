@@ -71,7 +71,7 @@ mutation_engine = "conductor.mutation_engine_generated:main"
 forge_test_record = "forge_test_record"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/conductor", "src/tooling", "src/forge_test_record"]
+packages = ["src/conductor", "src/forge_test_record"]
 
 [tool.uv.sources]
 conductor-native = { path = "native/conductor-native" }
@@ -83,22 +83,6 @@ torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux' and platform
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
-
-# Three Rust sources are runner components: `mutation_testing.py` hashes them into
-# every receipt's `runner_components_sha256`, which is what binds a receipt to the code
-# that produced it. It resolves them relative to the installed `conductor/` package's
-# parent -- the repo root in a checkout, site-packages in an install -- so a tree that
-# omits them cannot compute the map at all, and every mutation command raises
-# `runner component is missing or unsafe`.
-#
-# They ship as ordinary package data under `src/tooling/native/conductor-native/src/`,
-# placed there by the standalone layout in tooling-standalone-smoke. That one copy
-# satisfies both layouts at once: the checkout resolves it directly, and the
-# `src/tooling` package above carries it into the wheel at the same relative path, so
-# the hashes are identical either way. A force-include pointing at the crate under
-# native/ would land a *second* file at that same wheel path and hatchling refuses the
-# build outright -- the two mechanisms cannot coexist, and package data is the one that
-# also fixes the checkout. 110 KB total.
 
 # Where this repository keeps its conductor data. conductor.project_paths reads these
 # two keys (env overrides: $CONDUCTOR_CANDIDATE_POLICY, $CONDUCTOR_MUTATION_REGISTRY)

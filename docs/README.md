@@ -30,9 +30,3 @@ above, and a page that only records how work went does not belong here.
 
 Data files under `benchmarks/` and `../research/performance/` are kept only while a
 page cites them; [performance.md](performance.md) links each one beside its numbers.
-The four files under `lineage/llm-master-final-a30dfd4/` are the mutation receipts that
-`src/conductor/mutation_runner_lineage.json` compares:
-[chrome fest, Forge runner](lineage/llm-master-final-a30dfd4/claude_investor_report_chrome_fest_20260910.forge-591f198.json),
-[chrome fest, earlier runner](lineage/llm-master-final-a30dfd4/claude_investor_report_chrome_fest_20260910.llm-master.json),
-[slot memory, Forge runner](lineage/llm-master-final-a30dfd4/llm-a6_sparse_distributed_slot_memory_mts_fest_20260910.forge-591f198.json) and
-[slot memory, earlier runner](lineage/llm-master-final-a30dfd4/llm-a6_sparse_distributed_slot_memory_mts_fest_20260910.llm-master.json).

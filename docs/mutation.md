@@ -94,9 +94,13 @@ These commands read receipts and never run mutants. `forge mutation evidence PAT
 
 All three exit 0 when clean and 4 when refused. Otherwise `evidence PATHS` and `coverage` exit 5 on any rejection, `canary` 5 on an unreadable receipt, and `evidence --changed` 5 on a validator-side rejection or 6 when evidence is only missing.
 
-Each rejection is `{receipt, kind, detail}`, totalled in `rejection_counts`. Validator-side kinds are `decode_error`, `schema_error` and `manifest_load_error`; the rest (`no_campaign`, `scope_error`, `not_pass`, `superseded`, `runner_map_mismatch`) are evidence debt. `RATCHET_HELD` is rejected as `not_pass`. `--github` emits workflow annotations and appends to `GITHUB_STEP_SUMMARY` when set.
+Each rejection is `{receipt, kind, detail}`, totalled in `rejection_counts`. Validator-side kinds are `decode_error`, `schema_error` and `manifest_load_error`; the rest (`no_campaign`, `scope_error`, `not_pass`, `superseded`, `runner_map_mismatch`) are evidence debt. `RATCHET_HELD` is rejected as `not_pass`. `runner_map_mismatch` means the receipt's runner is no longer accepted, or its recorded runner hashes are missing, malformed or contradict each other. `--github` emits workflow annotations and appends to `GITHUB_STEP_SUMMARY` when set.
 
 Candidate review's `mutation-evidence` check ([review](review.md)) can require more than one source per test: `[tool.conductor.mutation_value_contexts]` maps a test node ID to a list of sources, and each needs its own current registered `PASS`. These entries add obligations, not waivers. That check's findings can be waived only by a person, in the candidate policy, and a waiver never changes a receipt: `mutation_waivers` exempt named paths until an expiry date, bound to the integration base and the sources' hashes; `value_waivers` turn `new-test-value-not-admitted` into info-level `new-test-value-waived` for listed test node IDs. Both apply only when the review grants pin the policy digest (`mutation_waivers_policy_sha256`).
+
+### Which runner results are accepted
+
+A receipt records `runner_results_version`, and that number decides whether its runner is still accepted. A version below the minimum is rejected with a request to re-run the campaign; one newer than this Forge knows is rejected until Forge is upgraded. A receipt that records no version is accepted, and its evidence row carries a `runner_advisory`. Editing or rebuilding Forge does not void receipts: the version rises only when a change alters how mutants are applied, how outcomes are decided or what a receipt field means. The runner hashes in a receipt are provenance; they are compared only when you pin a runner, as below.
 
 ### Pinning the runner identity
 

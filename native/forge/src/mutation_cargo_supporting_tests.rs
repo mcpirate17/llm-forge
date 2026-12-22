@@ -80,8 +80,7 @@ fn fest_snapshot_capture_is_selected_by_verified_contract_not_receipt_profile() 
     assert!(workspace_required_for(
         std::slice::from_ref(&contract),
         std::slice::from_ref(&receipt),
-        || panic!("unmarked Python must not request native snapshot capture"),
-        None,
+        RunnerPolicy::ResultsVersion,
     )
     .unwrap()
     .is_empty());
@@ -89,8 +88,7 @@ fn fest_snapshot_capture_is_selected_by_verified_contract_not_receipt_profile() 
     let requested = workspace_required_for(
         std::slice::from_ref(&contract),
         std::slice::from_ref(&receipt),
-        || Ok(Some("e".repeat(64))),
-        None,
+        RunnerPolicy::ResultsVersion,
     )
     .unwrap();
     let pins = requested["c"].as_ref().unwrap();
@@ -100,8 +98,7 @@ fn fest_snapshot_capture_is_selected_by_verified_contract_not_receipt_profile() 
         required_for(
             std::slice::from_ref(&contract),
             std::slice::from_ref(&receipt),
-            || Ok(Some("e".repeat(64))),
-            None,
+            RunnerPolicy::ResultsVersion,
         )
         .unwrap()
         .is_none(),
@@ -109,7 +106,7 @@ fn fest_snapshot_capture_is_selected_by_verified_contract_not_receipt_profile() 
     );
     contract["execution_profile"] = serde_json::json!("fest-confined-v9");
     assert!(
-        workspace_required_for(&[contract], &[receipt], || panic!("unknown profile"), None,)
+        workspace_required_for(&[contract], &[receipt], RunnerPolicy::ResultsVersion,)
             .unwrap()
             .is_empty()
     );
@@ -127,8 +124,7 @@ fn inventory_is_only_requested_for_admissible_native_ordinary_receipts() {
         required_for(
             std::slice::from_ref(&contract),
             &[row(value)],
-            || Ok(Some("e".repeat(64))),
-            None,
+            RunnerPolicy::ResultsVersion,
         )
         .unwrap()
     };
@@ -147,15 +143,19 @@ fn inventory_is_only_requested_for_admissible_native_ordinary_receipts() {
     assert!(check(&bad).is_none());
     let mut bad = payload.clone();
     bad["native_runner"]["compiled_source_sha256"] = serde_json::json!("0".repeat(64));
-    assert!(check(&bad).is_none());
+    assert!(
+        check(&bad).is_some(),
+        "a rebuilt Forge must not void earlier receipts"
+    );
+    bad["runner_results_version"] = serde_json::json!(0);
+    assert!(check(&bad).is_none(), "below the minimum results version");
     let mut failed = payload.clone();
     failed["status"] = serde_json::json!("ERROR");
     let python = serde_json::json!({"runner_kind":"python","campaign_id":"c"});
     assert!(required_for(
         std::slice::from_ref(&contract),
         &[row(&failed), row(&python)],
-        || panic!("non-passing native and Python rows must not trigger native capture"),
-        None
+        RunnerPolicy::ResultsVersion
     )
     .unwrap()
     .is_none());
@@ -167,26 +167,22 @@ fn inventory_is_only_requested_for_admissible_native_ordinary_receipts() {
 }
 
 #[test]
-fn eligible_receipt_checks_schema_and_generated_flag_before_fingerprint() {
+fn eligible_receipt_checks_schema_and_generated_flag() {
     use conductor_native::mutation_evidence::CapturedReceipt;
     let (contract, payload) = eligible_fixture();
     let row = |value: &serde_json::Value| CapturedReceipt {
         path: "evidence.json".into(),
         text: value.to_string(),
     };
-    let mut calls = 0;
     let accepted = eligible_receipt(
         &row(&payload),
         std::slice::from_ref(&contract),
-        &mut || {
-            calls += 1;
-            Ok(Some("e".repeat(64)))
-        },
-        None,
+        RunnerPolicy::ResultsVersion,
     )
     .unwrap();
     assert_eq!(accepted.as_deref(), Some("c"));
-    assert_eq!(calls, 1);
+    let judged = |policy| eligible_receipt(&row(&payload), std::slice::from_ref(&contract), policy);
+    assert_eq!(judged(RunnerPolicy::PinRequired).unwrap(), None);
     for (field, value) in [
         ("schema_version", Some(serde_json::json!("wrong"))),
         ("schema_version", None),
@@ -203,8 +199,7 @@ fn eligible_receipt_checks_schema_and_generated_flag_before_fingerprint() {
             eligible_receipt(
                 &row(&bad),
                 std::slice::from_ref(&contract),
-                &mut || panic!("invalid {field} must not request fingerprint"),
-                None
+                RunnerPolicy::ResultsVersion
             )
             .unwrap()
             .is_none(),
@@ -214,7 +209,7 @@ fn eligible_receipt_checks_schema_and_generated_flag_before_fingerprint() {
 }
 
 #[test]
-fn eligible_receipt_checks_each_contract_guard_before_fingerprint() {
+fn eligible_receipt_checks_each_contract_guard() {
     use conductor_native::mutation_evidence::CapturedReceipt;
     let (contract, payload) = eligible_fixture();
     let row = CapturedReceipt {
@@ -230,14 +225,9 @@ fn eligible_receipt_checks_each_contract_guard_before_fingerprint() {
         let mut bad = contract.clone();
         bad[field] = value;
         assert!(
-            eligible_receipt(
-                &row,
-                &[bad],
-                &mut || panic!("invalid {field} must not request fingerprint"),
-                None
-            )
-            .unwrap()
-            .is_none(),
+            eligible_receipt(&row, &[bad], RunnerPolicy::ResultsVersion)
+                .unwrap()
+                .is_none(),
             "{field}"
         );
     }
@@ -296,7 +286,7 @@ fn workspace_capture_errors_are_per_campaign_and_do_not_discard_other_profiles()
 }
 
 #[test]
-fn empty_or_ineligible_contracts_skip_both_fingerprint_scans() {
+fn empty_or_ineligible_contracts_require_no_capture() {
     use conductor_native::mutation_evidence::CapturedReceipt;
     let (contract, payload) = eligible_fixture();
     let receipt = CapturedReceipt {
@@ -311,22 +301,16 @@ fn empty_or_ineligible_contracts_skip_both_fingerprint_scans() {
         },
     ];
     let check = |contracts: &[serde_json::Value]| {
-        assert!(required_for(
-            contracts,
-            &receipts,
-            || panic!("ineligible inventory requested fingerprint"),
-            None
-        )
-        .unwrap()
-        .is_none());
-        assert!(workspace_required_for(
-            contracts,
-            &receipts,
-            || panic!("ineligible inventory requested fingerprint"),
-            None
-        )
-        .unwrap()
-        .is_empty());
+        assert!(
+            required_for(contracts, &receipts, RunnerPolicy::ResultsVersion)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            workspace_required_for(contracts, &receipts, RunnerPolicy::ResultsVersion)
+                .unwrap()
+                .is_empty()
+        );
     };
     check(&[]);
     check(&[
@@ -347,35 +331,6 @@ fn empty_or_ineligible_contracts_skip_both_fingerprint_scans() {
 }
 
 #[test]
-fn eligible_contract_preserves_fingerprint_failures_in_both_scans() {
-    use conductor_native::mutation_evidence::CapturedReceipt;
-    let (contract, payload) = eligible_fixture();
-    let receipt = CapturedReceipt {
-        path: "receipt.json".into(),
-        text: payload.to_string(),
-    };
-    assert!(required_for(
-        std::slice::from_ref(&contract),
-        std::slice::from_ref(&receipt),
-        || anyhow::bail!("fingerprint unavailable"),
-        None
-    )
-    .unwrap_err()
-    .to_string()
-    .contains("fingerprint unavailable"));
-    assert!(workspace_required_for(
-        &[contract],
-        &[receipt],
-        || anyhow::bail!("fingerprint unavailable"),
-        None
-    )
-    .err()
-    .expect("workspace fingerprint error")
-    .to_string()
-    .contains("fingerprint unavailable"));
-}
-
-#[test]
 fn receipt_detail_can_override_summary_before_contract_selection() {
     use conductor_native::mutation_evidence::CapturedReceipt;
     let (contract, mut payload) = eligible_fixture();
@@ -387,6 +342,6 @@ fn receipt_detail_can_override_summary_before_contract_selection() {
         path: "receipt.json".into(),
         text: payload.to_string(),
     };
-    let result = required_for(&[contract], &[receipt], || Ok(Some("e".repeat(64))), None).unwrap();
+    let result = required_for(&[contract], &[receipt], RunnerPolicy::ResultsVersion).unwrap();
     assert_eq!(result.unwrap().len(), 2);
 }

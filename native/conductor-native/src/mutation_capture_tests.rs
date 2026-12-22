@@ -72,9 +72,9 @@ fn held_receipt_selection_validates_actual_outcomes_after_captured_runtime_bindi
     let contract = load_campaign_captured(MANIFEST, &files(), &[TEST.into()]).unwrap();
     let raw: Value = serde_json::from_str(RECEIPT).unwrap();
     // Recorded hashes exercise pure matching only; this is not an operator bundle or accepted execution.
-    let runtime = json!({"runner":{"components":raw["runner_components_sha256"],"error":null,"mutation_testing_sha256":raw["runner_sha256"]},
+    let runtime = json!({"runner":{"components":raw["runner_components_sha256"],"mutation_testing_sha256":raw["runner_sha256"]},
         "binding_sha256":{"conductor/mutation_engine_generated.py":raw["core_sha256"],"conductor/mutation_run_scope.py":raw["scope_guard_sha256"],
-        "conductor/mutation_engine_fest.py":raw["adapter_sha256"]},"lineage":null});
+        "conductor/mutation_engine_fest.py":raw["adapter_sha256"]}});
     let request = json!({"candidate_paths":[TEST],"campaigns":[contract],"runtime":runtime,"broken_campaigns":[],"malformed_receipts":[]});
     let selected = verify_captured(
         &request,
@@ -119,7 +119,9 @@ fn captured_inventory_and_registry_fail_loudly() {
 
 #[test]
 fn captured_native_identity_uses_explicit_pin_without_python_runtime() {
-    use crate::mutation_native_runner::{InstalledIdentity, RUNNER_KIND, RUNNER_SCHEMA};
+    use crate::mutation_native_runner::{
+        InstalledIdentity, RunnerPolicy, RUNNER_KIND, RUNNER_SCHEMA,
+    };
     let contract = load_campaign_captured(MANIFEST, &files(), &[TEST.into()]).unwrap();
     let request = json!({"candidate_paths":[TEST],"campaigns":[contract],"runtime":null,"broken_campaigns":[],"malformed_receipts":[]});
     let original: Value = serde_json::from_str(RECEIPT).unwrap();
@@ -150,24 +152,20 @@ fn captured_native_identity_uses_explicit_pin_without_python_runtime() {
         compiled_source_sha256: "b".repeat(64),
         compiled_git_commit: "c".repeat(40),
     };
-    let selected =
-        verify_captured_native(&request, &raw, |_, _, _| Ok(()), None, Some(&pin)).unwrap();
-    assert!(!selected.attempts[0]
-        .errors
-        .to_string()
-        .contains("native runner source fingerprint"));
-    let stale = verify_captured_native(
-        &request,
-        &raw,
-        |_, _, _| Ok(()),
-        Some(&"d".repeat(64)),
-        Some(&pin),
-    )
-    .unwrap();
-    assert!(stale.attempts[0]
-        .errors
-        .to_string()
-        .contains("native runner source fingerprint"));
-    let no_pin = verify_captured(&request, &raw, |_, _, _| Ok(())).unwrap();
-    assert!(!no_pin.attempts[0].valid);
+    let runner_errors = |policy: RunnerPolicy<'_>| {
+        verify_captured_native(&request, &raw, |_, _, _| Ok(()), policy)
+            .unwrap()
+            .attempts[0]
+            .errors
+            .to_string()
+            .contains("operator-pinned")
+    };
+    assert!(!runner_errors(RunnerPolicy::ResultsVersion));
+    assert!(!runner_errors(RunnerPolicy::Pinned(&pin)));
+    let other = InstalledIdentity {
+        compiled_source_sha256: "d".repeat(64),
+        ..pin
+    };
+    assert!(runner_errors(RunnerPolicy::Pinned(&other)));
+    assert!(runner_errors(RunnerPolicy::PinRequired));
 }

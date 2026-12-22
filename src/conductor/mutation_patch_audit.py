@@ -23,11 +23,10 @@ binds the campaign to one host's filesystem instead -- and when that path stops
 existing, or stops being able to import the runner, the campaign dies at
 collection with ``unmutated baseline failed`` while its tests pass standalone.
 
-The third is whether its receipt is still *acceptable*. Every receipt pins the
-runner components that produced it; ``mutation_runner_lineage.json`` narrows that
-whole-file pin by declaring which older runners are semantically equivalent. A
-receipt matching neither the current runner nor any lineage entry is not evidence,
-and it says ``PASS`` while not being evidence. Nothing surfaced that count before.
+The third is whether its receipt is still *acceptable*. Every new receipt records
+the runner results version that produced it, and one below the minimum accepted
+version is not evidence even though it says ``PASS``. A receipt from before that
+version existed is accepted and listed under ``older_runner_receipts``.
 
 The fourth is whether its tests are worth running at all. A PASS says the
 mutants died; it says nothing about which tests killed them. `value_analysis`
@@ -80,12 +79,9 @@ from conductor.mutation_scope import CampaignError, _safe_relative_path
 from conductor.mutation_testing import (
     REPO_ROOT,
     Campaign,
-    _lineage_accepts,
     _load_registry,
-    _runner_components_sha256,
     _sha256,
     load_campaign,
-    runner_component_root,
 )
 
 
@@ -191,13 +187,8 @@ def _receipts_by_campaign(
 # survive the recorded baseline. ``mutation_engine_generated`` already exits 0 on
 # either, so accepting only ``PASS`` here made every generated campaign
 # permanently ``NO_ACCEPTABLE_RECEIPT``: the corpus audit could not see a
-# generated campaign as covered however well it ran. Restated rather than
-# imported because every receipt in the repository pins that module's hash, so an
-# export added there would invalidate all of them.
+# generated campaign as covered however well it ran.
 PASSING_RECEIPT_STATUSES = frozenset({"PASS", "RATCHET_HELD"})
-
-# Native receipt source identity is validated by the shared native implementation.
-NATIVE_RUNNER_KIND = "forge-native"
 
 
 class _TreeHasher:
@@ -206,20 +197,6 @@ class _TreeHasher:
     def __init__(self, repo_root: Path) -> None:
         self._root = repo_root
         self._cache: dict[str, str | None] = {}
-        self._native_fingerprint: str | None = None
-        self._native_fingerprint_loaded = False
-
-    def native_fingerprint(self) -> str | None:
-        """Capture the shared native source fingerprint once per audit."""
-        if not self._native_fingerprint_loaded:
-            from conductor._native import native_source_fingerprint
-
-            try:
-                self._native_fingerprint = native_source_fingerprint(str(self._root))
-            except OSError:
-                self._native_fingerprint = None
-            self._native_fingerprint_loaded = True
-        return self._native_fingerprint
 
     def sha(self, relative: str) -> str | None:
         """The file's digest, or ``None`` when the audited tree lacks it."""
@@ -232,29 +209,15 @@ class _TreeHasher:
         return self._cache[relative]
 
 
-def _native_runner_rejection(
-    receipt: Mapping[str, Any], package_root: Path, tree: _TreeHasher
-) -> str | None:
-    """Check native source freshness with the shared native validator."""
-
-    from conductor._native import native_runner_rejection
-
-    return native_runner_rejection(json.dumps(receipt), tree.native_fingerprint())
-
-
 def _receipt_rejection(
     receipt: Mapping[str, Any],
-    current: Mapping[str, str],
-    package_root: Path,
     tree: _TreeHasher,
     campaign: Campaign,
 ) -> str | None:
     """Why this receipt is not usable evidence, or ``None`` when it is.
 
-    ``package_root`` is where a bare ``conductor/...`` runner-component path (and
-    the lineage ledger's own path) resolves from -- ``runner_component_root()`` in
-    production, or a test's isolated ``tmp_path`` stand-in -- never the git root,
-    which differs from it under a src layout.
+    The native validator judges the runner: its results version, and that the
+    runner identity the receipt recorded is well formed.
 
     ``tree`` answers the question PR #28 slipped past: a receipt pins the exact
     bytes of every file it mutated, and a PASS over bytes this tree no longer
@@ -271,16 +234,11 @@ def _receipt_rejection(
     status = receipt.get("status")
     if status not in PASSING_RECEIPT_STATUSES:
         return f"status={status}"
-    if receipt.get("runner_kind") == NATIVE_RUNNER_KIND:
-        native_rejection = _native_runner_rejection(receipt, package_root, tree)
-        if native_rejection:
-            return native_rejection
-    else:
-        recorded = receipt.get("runner_components_sha256")
-        if not isinstance(recorded, dict):
-            return "no runner component map"
-        if not (recorded == dict(current) or _lineage_accepts(recorded, package_root)):
-            return "runner components match neither this runner nor any lineage entry"
+    from conductor._native import mutation_runner_rejection_native
+
+    runner_rejection = mutation_runner_rejection_native(json.dumps(dict(receipt)))
+    if runner_rejection:
+        return runner_rejection
     stale_sources = sorted(
         relative
         for relative, pinned in (receipt.get("source_sha256") or {}).items()
@@ -298,18 +256,16 @@ class ReceiptJudge:
     and every caller inside this module was updated -- but `mutation_retention`
     called the three-argument form straight through the private name and crashed
     with a TypeError, because nothing outside the module had a way to ask for a
-    verdict without assembling five arguments itself. This class is that way:
+    verdict without assembling the arguments itself. This class is that way:
     build one judge from the repo root, ask it about any number of receipts.
     Shares one `_TreeHasher` (and its cache) across every question asked.
 
     `_evidence_verdict` and `_acceptable_receipt` keep calling the private
-    function directly: they already hold all five arguments mid-audit, and
+    function directly: they already hold every argument mid-audit, and
     routing them through an object would be churn without a seam.
     """
 
     def __init__(self, repo_root: Path) -> None:
-        self.current: Mapping[str, str] = _runner_components_sha256()
-        self.package_root: Path = runner_component_root()
         self.tree: _TreeHasher = _TreeHasher(repo_root)
 
     def rejection(self, receipt: Mapping[str, Any], campaign: Campaign) -> str | None:
@@ -320,16 +276,12 @@ class ReceiptJudge:
         site instead of silently mis-binding the private function.
         """
 
-        return _receipt_rejection(
-            receipt, self.current, self.package_root, self.tree, campaign
-        )
+        return _receipt_rejection(receipt, self.tree, campaign)
 
 
 def _evidence_verdict(
     campaign: Campaign,
     receipts: Mapping[str, list[Mapping[str, Any]]],
-    current: Mapping[str, str],
-    package_root: Path,
     tree: _TreeHasher,
 ) -> dict[str, Any] | None:
     """Why no receipt vouches for this campaign, or ``None`` when one does."""
@@ -343,7 +295,7 @@ def _evidence_verdict(
             "detail": "no receipt declares this campaign_id",
         }
     rejections = [
-        _receipt_rejection(row, current, package_root, tree, campaign) for row in rows
+        _receipt_rejection(row, tree, campaign) for row in rows
     ]
     if not any(reason is None for reason in rejections):
         return {
@@ -357,8 +309,6 @@ def _evidence_verdict(
 def _acceptable_receipt(
     campaign: Campaign,
     receipts: Mapping[str, list[Mapping[str, Any]]],
-    current: Mapping[str, str],
-    package_root: Path,
     tree: _TreeHasher,
 ) -> Mapping[str, Any] | None:
     """The newest receipt that vouches for this campaign, or ``None``.
@@ -371,17 +321,35 @@ def _acceptable_receipt(
     rows = [
         row
         for row in receipts.get(campaign.campaign_id, [])
-        if _receipt_rejection(row, current, package_root, tree, campaign) is None
+        if _receipt_rejection(row, tree, campaign) is None
     ]
     if rows:
         return max(rows, key=lambda row: str(row.get("generated_at") or ""))
 
 
+def _older_runner_receipts(
+    campaigns: Sequence[Campaign],
+    receipts: Mapping[str, list[Mapping[str, Any]]],
+    tree: _TreeHasher,
+) -> list[dict[str, str]]:
+    """Campaigns whose accepted receipt predates the runner results version."""
+
+    from conductor._native import mutation_runner_advisory_native
+
+    rows = []
+    for campaign in campaigns:
+        receipt = _acceptable_receipt(campaign, receipts, tree)
+        if receipt is None:
+            continue
+        advisory = mutation_runner_advisory_native(json.dumps(dict(receipt)))
+        if advisory:
+            rows.append({"campaign_id": campaign.campaign_id, "detail": advisory})
+    return sorted(rows, key=lambda row: row["campaign_id"])
+
+
 def _value_verdicts(
     campaigns: Sequence[Campaign],
     receipts: Mapping[str, list[Mapping[str, Any]]],
-    current: Mapping[str, str],
-    package_root: Path,
     tree: _TreeHasher,
 ) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
     """Campaigns that never measured their tests, and tests measured to kill nothing.
@@ -407,7 +375,7 @@ def _value_verdicts(
     unmeasured: list[dict[str, str]] = []
     inert: list[dict[str, str]] = []
     for campaign in campaigns:
-        receipt = _acceptable_receipt(campaign, receipts, current, package_root, tree)
+        receipt = _acceptable_receipt(campaign, receipts, tree)
         # Slim receipts carry `test_value` under the detail block; the field
         # reader decompresses it only when it is actually there.
         value = (
@@ -476,13 +444,6 @@ def audit_reproducibility(
     neighbourhood covered.
     """
 
-    try:
-        current = _runner_components_sha256()
-    except CampaignError as exc:
-        raise CampaignError(
-            f"cannot read the current runner components: {exc}"
-        ) from exc
-    package_root = runner_component_root()
     directories = registry.get("receipt_directories") or []
     receipts = _receipts_by_campaign(repo_root, [str(item) for item in directories])
     tree = _TreeHasher(repo_root)
@@ -497,13 +458,13 @@ def audit_reproducibility(
         for campaign in campaigns
         if (
             verdict := _evidence_verdict(
-                campaign, receipts, current, package_root, tree
+                campaign, receipts, tree
             )
         )
         is not None
     ]
     absent = [row for row in interpreters if row["reason"] == "INTERPRETER_ABSENT"]
-    unmeasured, inert = _value_verdicts(campaigns, receipts, current, package_root, tree)
+    unmeasured, inert = _value_verdicts(campaigns, receipts, tree)
     uncovered_files = (
         _uncovered_changed_files(changed_files, campaigns, repo_root=repo_root)
         if changed_files is not None
@@ -520,6 +481,7 @@ def audit_reproducibility(
         "uncovered_changed_files": len(uncovered_files),
         "interpreters": sorted(interpreters, key=lambda row: row["campaign_id"]),
         "evidence": sorted(evidence, key=lambda row: row["campaign_id"]),
+        "older_runner_receipts": _older_runner_receipts(campaigns, receipts, tree),
         "unmeasured": sorted(unmeasured, key=lambda row: row["campaign_id"]),
         "inert_tests": sorted(
             inert, key=lambda row: (row["campaign_id"], row["nodeid"])
@@ -846,7 +808,14 @@ def audit_corpus(
             key: value
             for key, value in repro.items()
             if key
-            not in ("interpreters", "evidence", "unmeasured", "inert_tests", "uncovered_files")
+            not in (
+                "interpreters",
+                "evidence",
+                "older_runner_receipts",
+                "unmeasured",
+                "inert_tests",
+                "uncovered_files",
+            )
         }
     return result
 

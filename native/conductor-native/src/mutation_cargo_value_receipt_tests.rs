@@ -65,18 +65,11 @@ fn generated_fixture() -> (crate::mutation_manifest::CampaignContract, Value) {
 #[test]
 fn generated_receipt_rule_rejects_tampered_value_attribution_or_matrix() {
     let (campaign, payload) = generated_fixture();
-    let runner = crate::mutation_receipt::RunnerState {
-        components: None,
-        error: None,
-        mutation_testing_sha256: None,
-    };
     let check = |value: &Value| {
         crate::mutation_receipt::captured_generated_errors(
             value.as_object().unwrap(),
             &campaign,
-            &runner,
-            |_| Some("e".repeat(64)),
-            |_| false,
+            None,
         )
     };
     assert!(check(&payload).is_empty(), "{:?}", check(&payload));
@@ -193,19 +186,12 @@ fn ordinary_native_rule_requires_independent_current_supporting_binding() {
     let (mut campaign, mut payload) = generated_fixture();
     campaign.generated_value = None;
     payload["supporting_inputs"] = serde_json::to_value(&expected).unwrap();
-    let runner = crate::mutation_receipt::RunnerState {
-        components: None,
-        error: None,
-        mutation_testing_sha256: None,
-    };
     let check = |value: &Value, supporting: Option<&SupportingInputs>| {
-        crate::mutation_receipt::captured_generated_errors_with_installed(
+        crate::mutation_receipt::captured_generated_errors_with_policy(
             value.as_object().unwrap(),
             &campaign,
-            &runner,
-            |_| Some("e".repeat(64)),
-            |_| false,
             None,
+            crate::mutation_native_runner::RunnerPolicy::ResultsVersion,
             Ok(supporting),
         )
     };
@@ -215,13 +201,11 @@ fn ordinary_native_rule_requires_independent_current_supporting_binding() {
     assert!(check(&payload, None)
         .iter()
         .any(|e| e.detail.contains("supporting")));
-    let failure = crate::mutation_receipt::captured_generated_errors_with_installed(
+    let failure = crate::mutation_receipt::captured_generated_errors_with_policy(
         payload.as_object().unwrap(),
         &campaign,
-        &runner,
-        |_| Some("e".repeat(64)),
-        |_| false,
         None,
+        crate::mutation_native_runner::RunnerPolicy::ResultsVersion,
         Err("fixture capture failed"),
     );
     assert!(failure.iter().any(|e| e.detail

@@ -75,9 +75,6 @@ fn operator_bundle(case: &Case) -> (PathBuf, String) {
         "conductor/mutation_testing_support.py",
         "conductor/mutation_value.py",
         "conductor/snapshot_worktree.py",
-        "tooling/native/conductor-native/src/mutation_evidence.rs",
-        "tooling/native/conductor-native/src/mutation_manifest.rs",
-        "tooling/native/conductor-native/src/mutation_receipt.rs",
     ];
     let bindings = [
         "conductor/mutation_engine_generated.py",
@@ -98,8 +95,11 @@ fn operator_bundle(case: &Case) -> (PathBuf, String) {
             b.insert((*name).into(), row);
         }
     }
-    let bytes=serde_json::to_vec(&json!({"schema_version":1,"symbol_hash_protocol":"cpython-ast-dump-3.12",
-        "package_root":root,"components":c,"bindings":b,"lineage":null,"external_invariant_probe":null})).unwrap();
+    let bytes = serde_json::to_vec(
+        &json!({"schema_version":1,"symbol_hash_protocol":"cpython-ast-dump-3.12",
+        "package_root":root,"components":c,"bindings":b,"external_invariant_probe":null}),
+    )
+    .unwrap();
     let path = case.fixture.root.join("runner-bundle.json");
     write_private(&path, &bytes);
     (path, hash(&bytes))

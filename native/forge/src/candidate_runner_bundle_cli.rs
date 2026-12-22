@@ -13,9 +13,6 @@ pub struct BundleArgs {
     /// New manifest under an existing owned mode-0700 parent directory.
     #[arg(long)]
     output: PathBuf,
-    /// Optional installed lineage document beneath package-root.
-    #[arg(long)]
-    lineage: Option<PathBuf>,
     /// Optional installed native ELF shared-library probe beneath package-root; never loaded here.
     #[arg(long)]
     external_invariant_probe: Option<PathBuf>,
@@ -30,7 +27,6 @@ pub fn run(args: BundleArgs) -> Result<()> {
             repo: &args.repo,
             package_root: &args.package_root,
             output: &args.output,
-            lineage: args.lineage.as_deref(),
             external_invariant_probe: args.external_invariant_probe.as_deref(),
             exclude_roots: &args.exclude_roots,
         })?;

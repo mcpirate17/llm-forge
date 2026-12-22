@@ -1,9 +1,7 @@
 //! Read-only mutation evidence and coverage reports over held live inputs.
-use crate::{
-    candidate_source::Source, mutation_evidence_legacy::Legacy, mutation_live_catalog,
-    mutation_live_inputs::LiveInputs,
-};
+use crate::{candidate_source::Source, mutation_live_catalog, mutation_live_inputs::LiveInputs};
 use anyhow::{Context, Result};
+use conductor_native::mutation_native_runner::RunnerPolicy;
 use conductor_native::{mutation_coverage as coverage, mutation_evidence as evidence};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -18,7 +16,6 @@ pub struct ReportRequest {
     pub repo_root: PathBuf,
     pub registry: Option<String>,
     pub selection: Selection,
-    pub legacy_component_root: Option<PathBuf>,
     pub include_untracked: bool,
     pub native_runner_pin: Option<(PathBuf, String)>,
 }
@@ -122,13 +119,12 @@ fn capture_pin(
     stamp: Option<&crate::candidate_engine_identity::BuildStamp>,
     source: &Source,
     capture: &mut LiveInputs,
-    fingerprint: Option<&str>,
 ) -> Result<Option<crate::candidate_native_runner_pin::NativeRunnerPin>> {
     let Some((path, sha256)) = &request.native_runner_pin else {
         return Ok(None);
     };
     anyhow::ensure!(
-        fingerprint.is_none() && capture.native_inventory_absent()?,
+        capture.native_inventory_absent()?,
         "installed runner requires complete native source inventory absence"
     );
     let stamp = stamp.context("native runner pin requires trusted CLI build identity")?;
@@ -164,25 +160,14 @@ pub fn run_report(
     for path in &paths {
         capture.read(path)?;
     }
-    let legacy = Legacy::capture(request.legacy_component_root.as_deref())?;
-    let fingerprint = if catalog.has_native_receipts {
-        capture.native_source_fingerprint()?
-    } else {
-        None
-    };
-    let pin = capture_pin(
-        request,
-        stamp,
-        &source,
-        &mut capture,
-        fingerprint.as_deref(),
-    )?;
-    let installed = pin.as_ref().map(|pin| pin.identity());
+    let pin = capture_pin(request, stamp, &source, &mut capture)?;
+    let policy = pin.as_ref().map_or(RunnerPolicy::ResultsVersion, |pin| {
+        RunnerPolicy::Pinned(pin.identity())
+    });
     let supporting = crate::mutation_cargo_supporting::required_for(
         &catalog.contracts,
         &catalog.receipts,
-        || Ok(fingerprint.clone()),
-        installed,
+        policy,
     )
     .and_then(|required| {
         required
@@ -193,8 +178,7 @@ pub fn run_report(
     let required = crate::mutation_cargo_supporting::workspace_required_for(
         &catalog.contracts,
         &catalog.receipts,
-        || Ok(fingerprint.clone()),
-        installed,
+        policy,
     )?;
     let workspace =
         crate::mutation_cargo_supporting::capture_workspace_profiles(required, |pins| {
@@ -215,18 +199,14 @@ pub fn run_report(
     };
     let mut git = crate::candidate_review_mutation::git::GitInputs::new(&source);
     let verified = evidence::verify_captured_native_with_supporting_profiles(
-        &json!({"candidate_paths":paths,"campaigns":catalog.contracts,"runtime":legacy.runtime,"broken_campaigns":catalog.broken,"malformed_receipts":catalog.malformed}),
+        &json!({"candidate_paths":paths,"campaigns":catalog.contracts,"runtime":{"runner":null},"broken_campaigns":catalog.broken,"malformed_receipts":catalog.malformed}),
         &catalog.receipts,
         |path, bytes, contract| crate::candidate_review_mutation::anchor::prove_fixed(&mut git, path, bytes, contract).map_err(|error| format!("{error:#}")),
-        fingerprint.as_deref(), installed, supporting.as_ref().map(Option::as_ref).map_err(String::as_str), Some(&bindings)
+        policy, supporting.as_ref().map(Option::as_ref).map_err(String::as_str), Some(&bindings)
     ).map_err(anyhow::Error::msg)?;
-    let (mut result, code) = projection(verified.result, &registry_path, &request.selection)?;
-    if !legacy.diagnostics.is_empty() {
-        result["identity_diagnostics"] = json!(legacy.diagnostics);
-    }
+    let (result, code) = projection(verified.result, &registry_path, &request.selection)?;
     git.verify()?;
     capture.verify()?;
-    legacy.verify()?;
     if let Some(pin) = &pin {
         pin.verify()?;
     }
@@ -352,7 +332,6 @@ mod tests {
             repo_root: dir.path().into(),
             registry: None,
             selection: Selection::Coverage,
-            legacy_component_root: None,
             include_untracked: true,
             native_runner_pin: None,
         };

@@ -230,6 +230,7 @@ fn the_exit_code_and_summary_carry_the_verdict() {
         assert!(summary["patches"].get("stale").is_none());
         for key in [
             "interpreters",
+            "older_runner_receipts",
             "unmeasured",
             "inert_tests",
             "uncovered_files",
@@ -328,7 +329,7 @@ fn optional_attribution_rejects_each_malformed_shape() {
             &f::campaign(py, case.root(), "generated", &[]),
             &json!({"generated":true}),
         );
-        let current = json!({"runner":"digest"});
+        let current = f::current();
         let inert_row = json!({"nodeid":"t.py::inert","classification":"DELETE_CANDIDATE"});
         for value in [
             json!([]),
@@ -337,27 +338,24 @@ fn optional_attribution_rejects_each_malformed_shape() {
             json!({"tests":[{"nodeid":1,"classification":"CORE"}]}),
             json!({"tests":[{"nodeid":"t.py::bad","classification":null},inert_row]}),
         ] {
-            let receipt =
-                json!({"status":"PASS","runner_components_sha256":current,"test_value":value});
+            let receipt = json!({"status":"PASS","runner_sha256":current["conductor/mutation_testing.py"],"runner_components_sha256":current,"test_value":value});
             let (unmeasured, inert) = f::value_verdicts(
                 py,
                 case.root(),
                 std::slice::from_ref(&campaign),
                 &json!({"generated":[receipt]}),
-                &current,
             );
             assert_eq!(unmeasured.as_array().unwrap().len(), 1);
             assert_eq!(unmeasured[0]["campaign_id"], "generated");
             assert_eq!(unmeasured[0]["reason"], "INVALID_VALUE_ANALYSIS");
             assert_eq!(inert, json!([]));
         }
-        let good = json!({"status":"PASS","runner_components_sha256":current,"test_value":{"tests":[inert_row]}});
+        let good = json!({"status":"PASS","runner_sha256":current["conductor/mutation_testing.py"],"runner_components_sha256":current,"test_value":{"tests":[inert_row]}});
         let (unmeasured, inert) = f::value_verdicts(
             py,
             case.root(),
             std::slice::from_ref(&campaign),
             &json!({"generated":[good.clone()]}),
-            &current,
         );
         assert_eq!(unmeasured, json!([]));
         assert_eq!(
@@ -365,13 +363,12 @@ fn optional_attribution_rejects_each_malformed_shape() {
             json!([{"campaign_id":"generated","nodeid":"t.py::inert","reason":"KILLS_NOTHING"}])
         );
         let second = f::replace(py, &campaign, &json!({"campaign_id":"second"}));
-        let invalid = json!({"status":"PASS","runner_components_sha256":current,"test_value":[]});
+        let invalid = json!({"status":"PASS","runner_sha256":current["conductor/mutation_testing.py"],"runner_components_sha256":current,"test_value":[]});
         let (unmeasured, inert) = f::value_verdicts(
             py,
             case.root(),
             &[campaign, second],
             &json!({"generated":[invalid],"second":[good]}),
-            &current,
         );
         assert_eq!(
             unmeasured,

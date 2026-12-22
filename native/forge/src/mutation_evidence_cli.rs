@@ -16,10 +16,6 @@ pub struct ReportArgs {
     /// Registry inside the repository; defaults to its project configuration.
     #[arg(long)]
     registry: Option<String>,
-    /// Observed legacy package parent containing conductor/ and tooling/.
-    /// Omission leaves legacy runner identity unavailable; grants no execution authority.
-    #[arg(long)]
-    legacy_component_root: Option<PathBuf>,
     /// Operator-selected native identity pin, outside the audited repository.
     #[arg(long, requires = "native_runner_pin_sha256")]
     native_runner_pin: Option<PathBuf>,
@@ -69,7 +65,6 @@ fn run(args: ReportArgs, selection: Selection, github: bool, stamp: &BuildStamp)
             repo_root: crate::mutation_plan::resolve_repo_root(args.repo_root)?,
             registry: args.registry,
             selection,
-            legacy_component_root: args.legacy_component_root,
             include_untracked: true,
             native_runner_pin: args.native_runner_pin.zip(args.native_runner_pin_sha256),
         };

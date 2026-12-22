@@ -41,11 +41,11 @@ impl Fixture {
         assert_eq!(campaign["source_drifted"], false);
         assert_eq!(campaign["manifest_sha256"], receipt["manifest_sha256"]);
         json!({"campaign":campaign,"receipt":receipt,"runner":{
-            "components":receipt["runner_components_sha256"],"error":null,
+            "components":receipt["runner_components_sha256"],
             "mutation_testing_sha256":receipt["runner_sha256"]},"binding_sha256":{
             "conductor/mutation_engine_generated.py":receipt["core_sha256"],
             "conductor/mutation_engine_fest.py":receipt["adapter_sha256"],
-            "conductor/mutation_run_scope.py":receipt["scope_guard_sha256"]},"lineage":null})
+            "conductor/mutation_run_scope.py":receipt["scope_guard_sha256"]}})
     }
 }
 impl Drop for Fixture {
@@ -129,30 +129,29 @@ fn corpus_hash_corruption_missing_bindings_and_baseline_timeout_are_rejected() {
         "baseline must pass without timeout"
     ));
     let mut no_runner = request;
-    no_runner["runner"]["components"] = Value::Null;
+    no_runner["runner"]["components"] = json!({});
     assert!(validate_generated_captured(&no_runner)
         .unwrap_err()
         .contains("runner component map missing"));
 }
 
 #[test]
-fn runner_lineage_is_explicit_captured_data_and_cannot_hide_hash_mismatch() {
+fn a_pinned_runner_must_match_but_ignores_extra_recorded_files() {
     let f = Fixture::new();
-    let mut request = f.request();
-    let old = request["runner"]["components"].clone();
-    request["runner"]["components"] = json!({"conductor/mutation_testing.py":"f".repeat(64)});
-    assert!(has(
-        &validate_generated_captured(&request).unwrap(),
-        "component hash map mismatch"
-    ));
-    request["lineage"] = json!({"schema_version":1,"entries":[{"runner_components_sha256":old}]});
+    let request = f.request();
+    let mut fewer = request.clone();
+    fewer["runner"]["components"]
+        .as_object_mut()
+        .unwrap()
+        .retain(|path, _| path == "conductor/mutation_testing.py");
     assert!(!has(
-        &validate_generated_captured(&request).unwrap(),
+        &validate_generated_captured(&fewer).unwrap(),
         "component hash map mismatch"
     ));
-    request["lineage"] = json!({"schema_version":2,"entries":[]});
+    let mut other = request;
+    other["runner"]["components"]["conductor/mutation_testing.py"] = json!("f".repeat(64));
     assert!(has(
-        &validate_generated_captured(&request).unwrap(),
+        &validate_generated_captured(&other).unwrap(),
         "component hash map mismatch"
     ));
 }

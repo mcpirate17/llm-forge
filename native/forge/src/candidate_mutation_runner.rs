@@ -16,7 +16,7 @@ pub(crate) const MAX_SOURCE_BYTES: usize = 2 * 1024 * 1024;
 pub(crate) const MAX_PROBE_BYTES: usize = 32 * 1024 * 1024;
 pub(crate) const MAX_TOTAL_BYTES: usize = 32 * 1024 * 1024;
 pub(crate) const MAX_MANIFEST_BYTES: usize = 1024 * 1024;
-pub(crate) const COMPONENTS: [&str; 11] = [
+pub(crate) const COMPONENTS: [&str; 8] = [
     "conductor/mutation_campaign_model.py",
     "conductor/mutation_patch_apply.py",
     "conductor/mutation_receipt_build.py",
@@ -25,9 +25,6 @@ pub(crate) const COMPONENTS: [&str; 11] = [
     "conductor/mutation_testing_support.py",
     "conductor/mutation_value.py",
     "conductor/snapshot_worktree.py",
-    "tooling/native/conductor-native/src/mutation_evidence.rs",
-    "tooling/native/conductor-native/src/mutation_manifest.rs",
-    "tooling/native/conductor-native/src/mutation_receipt.rs",
 ];
 pub(crate) const BINDINGS: [&str; 5] = [
     "conductor/mutation_engine_generated.py",
@@ -54,7 +51,6 @@ pub(crate) struct Manifest {
     pub(crate) package_root: PathBuf,
     pub(crate) components: BTreeMap<String, FilePin>,
     pub(crate) bindings: BTreeMap<String, FilePin>,
-    pub(crate) lineage: Option<FilePin>,
     pub(crate) external_invariant_probe: Option<FilePin>,
 }
 impl Manifest {
@@ -90,7 +86,6 @@ pub(crate) struct RunnerBundle {
     held: Vec<BoundFile>,
     pub runner: Value,
     pub bindings: Value,
-    pub lineage: Option<Value>,
     pub probe: Option<Probe>,
     pub evidence: Value,
     digest: String,
@@ -126,7 +121,6 @@ impl RunnerBundle {
             held: vec![manifest],
             runner: Value::Null,
             bindings: json!({}),
-            lineage: None,
             probe: None,
             evidence: json!({}),
             digest: String::new(),
@@ -159,18 +153,6 @@ impl RunnerBundle {
             bundle.bindings[key] = json!(hex(&bytes));
             rows.push(json!({"logical_path":key,"path":pin.path,"sha256":hex(&bytes),"bytes":bytes.len()}));
         }
-        if let Some(pin) = &payload.lineage {
-            let bytes = bundle.file(
-                pin,
-                &payload.package_root,
-                scope,
-                &mut total,
-                MAX_SOURCE_BYTES,
-            )?;
-            bundle.lineage = Some(crate::tool_schema::parse_document(std::str::from_utf8(
-                &bytes,
-            )?)?);
-        }
         if let Some(pin) = &payload.external_invariant_probe {
             let bytes = bundle.file(
                 pin,
@@ -184,14 +166,13 @@ impl RunnerBundle {
                 sha256: hex(&bytes),
             });
         }
-        bundle.runner = json!({"mutation_testing_sha256":facts["conductor/mutation_testing.py"],"components":facts,"error":null});
+        bundle.runner = json!({"mutation_testing_sha256":facts["conductor/mutation_testing.py"],"components":facts});
         bundle.evidence = json!({"manifest":spec.manifest,"manifest_sha256":hex(&bytes),"package_root":payload.package_root,
             "symbol_hash_protocol":payload.symbol_hash_protocol,"files":rows,"bytes":total,"scope":"operator-pinned compatibility source bundle; not execution authentication",
             "execution_verified":false,"approval":false});
         bundle.digest = crate::candidate_test_selection::digest_json(&(
             &bundle.runner,
             &bundle.bindings,
-            &bundle.lineage,
             &bundle.evidence,
             &bundle.probe,
         ))?;
@@ -230,7 +211,6 @@ impl RunnerBundle {
             crate::candidate_test_selection::digest_json(&(
                 &self.runner,
                 &self.bindings,
-                &self.lineage,
                 &self.evidence,
                 &self.probe
             ))? == self.digest,

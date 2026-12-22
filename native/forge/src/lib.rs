@@ -363,8 +363,6 @@ mod mutation_evidence_git_inventory;
 #[cfg(target_os = "linux")]
 pub mod mutation_evidence_inventory;
 #[cfg(target_os = "linux")]
-pub(crate) mod mutation_evidence_legacy;
-#[cfg(target_os = "linux")]
 pub(crate) mod mutation_live_baseline;
 #[cfg(target_os = "linux")]
 pub(crate) mod mutation_live_catalog;

@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from conductor import mutation_testing_support as _support
+from conductor._native import RUNNER_RESULTS_VERSION
 from conductor.bytecode_isolation import isolated_python_env, scratch_root_for
 from conductor.mutation_campaign_model import (
     RECEIPT_SCHEMA,
@@ -521,6 +522,7 @@ def open_receipt(
     components = _runner_components_sha256()
     return {
         "schema_version": RECEIPT_SCHEMA,
+        "runner_results_version": RUNNER_RESULTS_VERSION,
         "campaign_id": campaign.campaign_id,
         "manifest": campaign.manifest_path.resolve()
         .relative_to(repo_root.resolve())

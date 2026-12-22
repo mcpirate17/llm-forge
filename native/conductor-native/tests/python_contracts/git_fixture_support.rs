@@ -4,8 +4,20 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+/// Git without the variables a surrounding hook sets: an inherited `GIT_DIR`
+/// makes `git config` write to the developer's repository, not the fixture.
+fn isolated_git() -> Command {
+    let mut git = Command::new("git");
+    for (name, _) in std::env::vars_os() {
+        if name.to_string_lossy().starts_with("GIT_") {
+            git.env_remove(name);
+        }
+    }
+    git
+}
+
 pub fn git(repo: &Path, args: &[&str]) -> String {
-    let result = Command::new("git")
+    let result = isolated_git()
         .args(args)
         .current_dir(repo)
         .output()

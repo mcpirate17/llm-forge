@@ -555,6 +555,25 @@ fn incompatible_fts_options_are_refused_without_replacing_index() {
         let value: String=conn.query_row("SELECT value FROM unrelated",[],|r|r.get(0)).unwrap(); assert_eq!(value,"sentinel");
     }
 }
+/// Runs `command` while another connection holds the write lock for `held`.
+fn while_locked<T>(f: &Fixture, held: Duration, command: impl FnOnce() -> T) -> T {
+    let conn = Connection::open(&f.db).unwrap();
+    conn.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            std::thread::sleep(held);
+            conn.execute_batch("COMMIT").unwrap();
+        });
+        command()
+    })
+}
+#[test]
+fn a_rebuild_and_a_search_wait_out_a_busy_database() {
+    let f = Fixture::new();
+    f.indexed();
+    while_locked(&f, Duration::from_millis(1500), || f.indexed());
+    while_locked(&f, Duration::from_millis(500), || f.search("apple"));
+}
 #[test]
 fn concurrent_rebuilds_and_readers_observe_complete_snapshots() {
     let f = Fixture::new();

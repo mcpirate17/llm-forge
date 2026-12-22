@@ -69,13 +69,12 @@ pub(crate) fn read_bounded(path: &Path, maximum: usize) -> Result<Option<Vec<u8>
 struct CapturedGenerated {
     campaign: CampaignContract,
     receipt: Value,
-    runner: RunnerState,
+    runner: PinnedRunner,
     binding_sha256: BTreeMap<String, String>,
-    lineage: Option<Value>,
 }
 /// No filesystem, subprocess or interpreter access. The caller must have
 /// authenticated the manifest-derived contract, source drift, runner map, file
-/// hashes and lineage from its held capture. These facts are not attestations.
+/// hashes from its held capture. These facts are not attestations.
 /// Legacy/reviewed anchor receipts deliberately require the ambient API instead.
 pub fn validate_generated_captured(request: &Value) -> Result<Value, String> {
     admit(request)?;
@@ -84,29 +83,7 @@ pub fn validate_generated_captured(request: &Value) -> Result<Value, String> {
     if !input.campaign.generated {
         return Err("captured verifier supports generated campaigns only; legacy anchors need separate verified Git input".into());
     }
-    let components = input
-        .runner
-        .components
-        .as_ref()
-        .and_then(Value::as_object)
-        .filter(|map| !map.is_empty())
-        .ok_or("captured runner component map missing")?;
-    if components
-        .values()
-        .any(|hash| hash.as_str().is_none_or(|hash| !sha256(hash)))
-        || input
-            .runner
-            .mutation_testing_sha256
-            .as_deref()
-            .is_none_or(|hash| !sha256(hash))
-    {
-        return Err("captured runner hashes malformed or missing".into());
-    }
-    for hash in input.binding_sha256.values() {
-        if !sha256(hash) {
-            return Err("captured binding hash is malformed".into());
-        }
-    }
+    pinned_runner_guard(&input.runner, &input.binding_sha256)?;
     let expanded = crate::receipt_slim::expand_receipt(&input.receipt)?;
     admit(&expanded)?;
     let payload = expanded
@@ -115,13 +92,7 @@ pub fn validate_generated_captured(request: &Value) -> Result<Value, String> {
     let errors = crate::mutation_receipt::captured_generated_errors(
         payload,
         &input.campaign,
-        &input.runner,
-        |path| input.binding_sha256.get(path).cloned(),
-        |recorded| {
-            input.lineage.as_ref().is_some_and(|lineage| {
-                crate::mutation_receipt::lineage_payload_accepts(recorded, lineage)
-            })
-        },
+        Some((&input.runner, &input.binding_sha256)),
     );
     let result = json!({"valid":errors.is_empty(),"errors":errors.iter().map(|error|
         json!({"kind":error.kind.as_str(),"detail":error.detail})).collect::<Vec<_>>(),
@@ -129,9 +100,23 @@ pub fn validate_generated_captured(request: &Value) -> Result<Value, String> {
     admit(&result)?;
     Ok(result)
 }
-fn sha256(value: &str) -> bool {
-    value.len() == 64
-        && value
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+/// The pinned map is coordinator input; refuse one that could not have come from hashing.
+pub(super) fn pinned_runner_guard(
+    runner: &PinnedRunner,
+    bindings: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    use crate::mutation_runner_version::is_sha256;
+    if runner.components.is_empty() {
+        return Err("captured runner component map missing".into());
+    }
+    if runner
+        .components
+        .values()
+        .any(|hash| hash.as_str().is_none_or(|hash| !is_sha256(hash)))
+        || !is_sha256(&runner.mutation_testing_sha256)
+        || bindings.values().any(|hash| !is_sha256(hash))
+    {
+        return Err("captured runner hashes malformed or missing".into());
+    }
+    Ok(())
 }
