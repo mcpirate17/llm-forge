@@ -2,6 +2,9 @@
 //! Historical outputs were captured before retiring the interpreted hooks.
 //! The native test consumes only `tests/fixtures/tool_quiet_{corpus,expected}.json`;
 //! it never launches an interpreter or regenerates expectations from the subject.
+//! Three expectations differ from the historical hooks on purpose: the two
+//! multibyte cases no longer cut a character in half, and a Bash limit of 0
+//! turns bounding off, as it does for the other tools.
 
 use forge::tool_quiet;
 
