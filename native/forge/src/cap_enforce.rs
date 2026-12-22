@@ -443,6 +443,32 @@ mod tests {
     }
 
     #[test]
+    fn the_dispatch_hint_is_the_agents_own_row_from_a_day_file() {
+        let scratch = ScratchDir::new("hint");
+        let dir = scratch.0.join("task_dispatch");
+        assert_eq!(find_task_dispatch_hint(&scratch.0, "a1"), None);
+        std::fs::create_dir_all(&dir).unwrap();
+        let row = |id: &str, kind: &str| {
+            format!(r#"{{"agent_id":"{id}","subagent_type":"{kind}","description":"d-{kind}"}}"#)
+        };
+        std::fs::write(dir.join("2026-09-13.jsonl.tmp-1"), row("a2", "partial")).unwrap();
+        std::fs::write(
+            dir.join("2026-09-13.jsonl"),
+            format!(
+                "not json\n{}\n{}\n",
+                row("other", "Plan"),
+                row("a1", "Explore")
+            ),
+        )
+        .unwrap();
+        assert_eq!(
+            find_task_dispatch_hint(&scratch.0, "a1"),
+            Some((Some("Explore".into()), Some("d-Explore".into())))
+        );
+        assert_eq!(find_task_dispatch_hint(&scratch.0, "a2"), None);
+    }
+
+    #[test]
     fn a_payload_without_agent_id_is_the_fast_path_noop() {
         let _guard = ENV_LOCK
             .lock()
