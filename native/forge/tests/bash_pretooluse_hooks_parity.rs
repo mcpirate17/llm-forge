@@ -24,36 +24,10 @@
 //! `MAX_CLAIM_HOURS` cap apart) as unconditionally lapsed -- both readings
 //! are then stable forever, unlike a `now()`-relative offset whose derived
 //! `claim_id` (a hash over the timestamps) would change every run.
-//!
-//! This crate has no lib target: the modules under test are pulled in via
-//! `#[path]`, the same way `guard_parity.rs` already does.
 
-#[path = "../src/civil.rs"]
-mod civil;
-#[path = "../src/crg_gate.rs"]
-mod crg_gate;
-#[path = "../src/crg_refresh.rs"]
-#[allow(dead_code)]
-mod crg_refresh;
-#[path = "../src/current_work_guard.rs"]
-mod current_work_guard;
-#[path = "../src/identity.rs"]
-mod identity;
-#[path = "../src/instant.rs"]
-mod instant;
-#[path = "../src/json_canon.rs"]
-#[allow(dead_code)]
-mod json_canon;
-// `crg_refresh`'s queueing half (spawned by this PR's PostToolUse port)
-// resolves the worker interpreter through `crate::interpreter`; the module
-// is self-contained, so closing this binary's include set is just this line.
-#[path = "../src/interpreter.rs"]
-#[allow(dead_code)]
-mod interpreter;
-use forge::local_ai_policy;
-use forge::ownership;
-#[path = "../src/write_targets.rs"]
-mod write_targets;
+use forge::crg_gate;
+use forge::crg_refresh;
+use forge::current_work_guard;
 
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
@@ -62,15 +36,9 @@ use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 
-/// This file's one `#[test]` fn shares process-global env vars
+/// This file's one `#[test]` fn sets process-global env vars
 /// (`CRG_GATE_STATE_DIR`, `CRG_DATA_DIR`, `GOVERNANCE_OWNER`,
-/// `LOCAL_AI_RUNTIME`) with `crg_gate.rs`'s and `crg_refresh.rs`'s own
-/// embedded `#[cfg(test)] mod tests` blocks -- `#[path]`-including a module
-/// pulls its test module in too, so those tests run in *this same binary* on
-/// `cargo test`'s default multiple threads, alongside this file's one test.
-/// The test fn takes `crg_gate::tests::ENV_LOCK` and
-/// `crg_refresh::tests::ENV_LOCK`, plus this file's own lock, to serialize
-/// against those modules' own tests too.
+/// `LOCAL_AI_RUNTIME`), so it holds this lock while it does.
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
@@ -253,12 +221,6 @@ fn run_guard_case(case: &Value) -> Value {
 #[test]
 fn bash_pretooluse_native_hooks_match_the_frozen_corpus() {
     let _guard = ENV_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let _gate_guard = crg_gate::tests::ENV_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let _refresh_guard = crg_refresh::tests::ENV_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     // A stray inherited value from the outer shell must never leak into a

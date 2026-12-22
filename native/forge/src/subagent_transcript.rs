@@ -47,7 +47,7 @@ pub fn agent_id(payload: &Value) -> Option<&str> {
 
 fn path_id<'a>(payload: &'a Value, field: &str) -> Option<&'a str> {
     let id = payload.get(field)?.as_str().filter(|s| !s.is_empty())?;
-    if forge::task_store::validate_id(id).is_err() {
+    if crate::task_store::validate_id(id).is_err() {
         eprintln!(
             "forge: ignoring hook payload {field} {id:?}: not 1..128 ASCII letters, digits, '-' or '_'"
         );

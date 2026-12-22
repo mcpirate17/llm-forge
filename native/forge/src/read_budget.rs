@@ -26,15 +26,9 @@ const MAX_COUNTED_CHARS: usize = 4_000_000;
 pub const ADVICE: &str = "Prefer `forge code context` / `forge code inspect`, \
      Read with offset+limit, or delegate bulk reading to a subagent.";
 
-/// `crg_gate._state_dir`: the gate's state directory. Unlike `crg_gate.rs`'s
-/// read-only port of the same helper, the mkdir is load-bearing here --
-/// `tally` writes the ledger into the directory Python's `_state_dir` always
-/// creates (0o700, `parents=True`), so this port creates it too before
-/// returning, exactly as Python does for every caller.
-/// Dead in `#[path]`-included test binaries that pull `read_budget.rs` in for
-/// `hook_output` alone (e.g. `post_tool_zero_start_parity.rs`, whose cases
-/// pass the state dir explicitly) -- the same pattern `interpreter.rs`'s
-/// `project_root` established.
+/// `crg_gate._state_dir`: the gate's state directory, shared with `crg_gate`.
+/// This function only resolves the path; `tally` creates the directory (0o700,
+/// parents included), as Python's `_state_dir` does.
 pub(crate) fn default_gate_state_dir() -> PathBuf {
     if let Ok(raw) = std::env::var("CRG_GATE_STATE_DIR") {
         let trimmed = raw.trim();
@@ -141,7 +135,7 @@ fn step_tokens() -> Result<u64> {
 
 /// `tally`: add `tokens` to the session ledger under an exclusive file lock
 /// with `O_NOFOLLOW` and `0o600`, returning `(previous_total, new_total)`.
-pub(crate) fn tally(state_dir: &Path, key: &str, tokens: u64) -> std::io::Result<(u64, u64)> {
+pub fn tally(state_dir: &Path, key: &str, tokens: u64) -> std::io::Result<(u64, u64)> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::{MetadataExt, OpenOptionsExt};

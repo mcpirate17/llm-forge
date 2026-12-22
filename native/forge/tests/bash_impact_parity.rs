@@ -4,8 +4,7 @@
 //! normalized out of the result for comparison. The JSON corpus and expected
 //! output remain test data after retirement of the interpreted implementation.
 
-#[path = "../src/bash_impact.rs"]
-mod bash_impact;
+use forge::bash_impact;
 
 use std::path::PathBuf;
 

@@ -1,10 +1,10 @@
-//! `forge ledger prune` (design section 2 "Storage", retention): daily day
+//! `forge ledger prune`: daily day
 //! files older than the window are retired. `session_rollup`/`agent_rollup`
 //! -- the aggregates -- are archived first, one JSONL per calendar month
 //! under `<ledger_root>/archive/<year-month>.jsonl` (idempotently: a row
 //! already archived from the same day is skipped); raw `turn_attribution`/`hook_rollup` day files are not
-//! worth keeping past the window they were computed to support (design's
-//! words) and are simply deleted. Dry-run is the default -- it lists every
+//! worth keeping past the window they were computed to support
+//! and are simply deleted. Dry-run is the default -- it lists every
 //! action it would take. `auto_prune` deletes only the expired raw detail.
 
 use std::collections::HashSet;
@@ -12,6 +12,7 @@ use std::fs;
 use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
+use crate::civil::days_from_civil;
 use anyhow::{bail, Context, Result};
 use clap::Args;
 
@@ -280,22 +281,6 @@ fn parse_day(day: &str) -> Option<i64> {
         return None;
     }
     Some(days_from_civil(y, m, d))
-}
-
-/// Days-since-epoch for a proleptic Gregorian date (Howard Hinnant's
-/// algorithm, the inverse of `civil_from_days`). Duplicated from
-/// `crate::civil::days_from_civil` for the same reason `rollup.rs`
-/// duplicates `civil_from_days`: `ledger/mod.rs` is compiled standalone via
-/// `#[path]` in the integration tests and cannot see sibling top-level
-/// modules.
-fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let mp = if m > 2 { m - 3 } else { m + 9 } as i64;
-    let doy = (153 * mp + 2) / 5 + d as i64 - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
 }
 
 fn today_epoch_day() -> i64 {

@@ -4,7 +4,7 @@
 //! record -- the same append-a-line shape `telemetry.rs::append_line` already
 //! uses, no new dependency.
 //!
-//! Idempotence (design step 2, item 2): rerunning a rollup over the same
+//! Idempotence: rerunning a rollup over the same
 //! input must replace that input's rows for that day, not duplicate them.
 //! Chosen over a side `.index` file: rewrite the day file filtered by key,
 //! so there is exactly one source of truth on disk (the day file itself)

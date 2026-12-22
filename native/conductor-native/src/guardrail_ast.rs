@@ -5,6 +5,7 @@
 
 #![allow(clippy::useless_conversion)]
 
+use crate::duplicate_bodies::split_python_lines;
 use std::collections::HashSet;
 
 use pyo3::exceptions::PyValueError;
@@ -203,41 +204,6 @@ impl<'a> SourceOrderVisitor<'a> for FunctionCollector<'a> {
         }
         walk_stmt(self, statement);
     }
-}
-
-fn split_python_lines(text: &str) -> Vec<&str> {
-    let mut lines = Vec::new();
-    let mut start = 0;
-    let mut chars = text.char_indices().peekable();
-    while let Some((index, character)) = chars.next() {
-        if !matches!(
-            character,
-            '\n' | '\r'
-                | '\u{000b}'
-                | '\u{000c}'
-                | '\u{001c}'
-                | '\u{001d}'
-                | '\u{001e}'
-                | '\u{0085}'
-                | '\u{2028}'
-                | '\u{2029}'
-        ) {
-            continue;
-        }
-        lines.push(&text[start..index]);
-        let mut end = index + character.len_utf8();
-        if character == '\r' {
-            if let Some(&(next_index, '\n')) = chars.peek() {
-                chars.next();
-                end = next_index + 1;
-            }
-        }
-        start = end;
-    }
-    if start < text.len() {
-        lines.push(&text[start..]);
-    }
-    lines
 }
 
 fn function_has_marker(

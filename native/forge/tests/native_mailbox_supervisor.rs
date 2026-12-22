@@ -1,8 +1,11 @@
 //! Real native processes and disposable loopback fixtures; no external agent messages.
 #![cfg(target_os = "linux")]
+#[path = "support/json_output.rs"]
+mod json_output;
 #[allow(dead_code)]
 mod support;
 use forge::process_group::ProcessGroup;
+use json_output::parsed;
 use serde_json::Value;
 use std::fs;
 use std::io::{BufRead, Read};
@@ -102,14 +105,6 @@ impl Fixture {
     }
 }
 
-fn parsed(output: Output) -> Value {
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&output.stdout).unwrap()
-}
 fn pidfd(pid: u32) -> OwnedFd {
     let fd = unsafe { libc::syscall(libc::SYS_pidfd_open, pid as libc::pid_t, 0u32) };
     assert!(fd >= 0, "{}", std::io::Error::last_os_error());

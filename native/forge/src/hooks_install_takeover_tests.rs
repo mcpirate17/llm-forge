@@ -8,8 +8,8 @@
 
 /// A settings shape with the host's Python dispatcher wired for all
 /// four events, matcher `.*` for Pre/PostToolUse and no matcher for
-/// Session events -- the real shape (see `docs/routing.md`'s coverage
-/// discussion), not any project's actual file.
+/// Session events -- the real shape, not any project's actual
+/// file.
 fn dispatcher_settings() -> String {
     r#"{
   "hooks": {

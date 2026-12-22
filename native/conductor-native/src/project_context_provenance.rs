@@ -1,23 +1,14 @@
 //! Ordered project-context provenance and project identity decisions.
 
+use super::identity::argument;
 use super::{NativeError, NativeResult};
 use serde_json::{json, Value};
-
-fn string<'a>(payload: &'a Value, name: &str) -> NativeResult<&'a str> {
-    payload[name].as_str().ok_or_else(|| {
-        NativeError::new(
-            "INVALID_ARGUMENT",
-            None,
-            format!("missing {name} in native project context"),
-        )
-    })
-}
 
 fn optional<'a>(payload: &'a Value, name: &str) -> NativeResult<Option<&'a str>> {
     if payload[name].is_null() {
         Ok(None)
     } else {
-        string(payload, name).map(Some)
+        argument(payload, name).map(Some)
     }
 }
 
@@ -47,7 +38,7 @@ fn entry(field: &str, kind: &str, source: Value, value: Value, digest: Option<&s
 }
 
 fn topology(payload: &Value) -> NativeResult<Vec<Value>> {
-    let root = string(payload, "root_hex")?;
+    let root = argument(payload, "root_hex")?;
     let git = optional(payload, "git_hex")?;
     let common = optional(payload, "common_hex")?;
     let is_git = git.is_some();
@@ -157,7 +148,7 @@ fn identity(payload: &Value) -> NativeResult<(Option<String>, Vec<Value>)> {
 
 fn config(payload: &Value) -> NativeResult<Value> {
     let config_hex = optional(payload, "config_path_hex")?;
-    let candidate = string(payload, "config_candidate_hex")?;
+    let candidate = argument(payload, "config_candidate_hex")?;
     let explicit = flag(payload, "config_explicit")?;
     let digest = optional(payload, "config_sha256")?;
     Ok(entry(
@@ -170,8 +161,8 @@ fn config(payload: &Value) -> NativeResult<Value> {
 }
 
 fn reference(payload: &Value, field: &str) -> NativeResult<Value> {
-    let path_hex = string(payload, &format!("{field}_path_hex"))?;
-    let root = string(payload, "root_hex")?;
+    let path_hex = argument(payload, &format!("{field}_path_hex"))?;
+    let root = argument(payload, "root_hex")?;
     let config_path = optional(payload, "config_path_hex")?;
     let digest = optional(payload, "config_sha256")?;
     let argument = flag(payload, &format!("{field}_argument"))?;
@@ -308,7 +299,7 @@ fn notes(payload: &Value) -> NativeResult<Value> {
 }
 
 pub(super) fn assemble(payload: &Value) -> NativeResult<Value> {
-    let mode = string(payload, "mode")?;
+    let mode = argument(payload, "mode")?;
     if !matches!(mode, "git" | "read_only") {
         return Err(NativeError::new(
             "INVALID_ARGUMENT",
@@ -316,9 +307,9 @@ pub(super) fn assemble(payload: &Value) -> NativeResult<Value> {
             "mode must be 'git' or 'read_only'",
         ));
     }
-    let selection_kind = string(payload, "selection_kind")?;
-    let selection_source = string(payload, "selection_source")?;
-    let root = string(payload, "root_hex")?;
+    let selection_kind = argument(payload, "selection_kind")?;
+    let selection_source = argument(payload, "selection_source")?;
+    let root = argument(payload, "root_hex")?;
     let mut rows = vec![
         entry("mode", "argument", literal("mode"), literal(mode), None),
         entry(

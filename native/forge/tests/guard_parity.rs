@@ -3,10 +3,8 @@
 //! The native functions are tested directly, using the retained JSON fixtures
 //! and `/repo` as the lexical root. No interpreter or legacy implementation runs.
 
-#[path = "../src/bash_guard.rs"]
-mod bash_guard;
-#[path = "../src/write_targets.rs"]
-mod write_targets;
+use forge::bash_guard;
+use forge::write_targets;
 
 use std::path::Path;
 

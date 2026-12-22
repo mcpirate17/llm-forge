@@ -6,14 +6,10 @@
 //! validation, `release_claim`) is out of scope: `verify_bash` never writes a
 //! claim, only checks and touches an existing one.
 //!
-//! `claim_store_path`/`claim_activity_path` diverge from the Python module
-//! deliberately: Python's `git_common_dir` shells a `git rev-parse
-//! --git-common-dir` subprocess, which this hook path exists to avoid. This
-//! port instead reuses the filesystem-only common-dir resolution
-//! `crg_gate.rs`'s own `checkout_of` already computes (the same algorithm
-//! `crg_gate.py`'s `_checkout_of` uses for `REPO_COMMON_DIR`) -- equivalent
-//! for every layout this fleet actually runs (a main checkout plus linked
-//! worktrees, no submodules), and disclosed as a known divergence.
+//! The git common dir is resolved from the filesystem (`checkout_of`), not by
+//! shelling `git rev-parse --git-common-dir` as the Python module does: this
+//! hook path exists to avoid that subprocess. The two agree for a main
+//! checkout plus linked worktrees; submodules are not covered.
 
 use crate::instant::{self, format_hm, format_ymd_hm};
 use serde_json::Value;
@@ -172,21 +168,6 @@ fn format_g(value: f64) -> String {
         s.push(' ');
         s
     }
-}
-
-/// The git common dir a checkout resolves to, filesystem-only -- see the
-/// module docstring for why this diverges from Python's subprocess-based
-/// `git_common_dir`. `None` outside any checkout.
-pub fn common_dir(repo_root: &Path) -> Option<PathBuf> {
-    crate::repository::checkout_of(repo_root).map(|(_root, common)| common)
-}
-
-pub fn claim_store_path(repo_root: &Path) -> Option<PathBuf> {
-    common_dir(repo_root).map(|d| d.join("governance").join("ownership-claims.json"))
-}
-
-pub fn claim_activity_path(repo_root: &Path) -> Option<PathBuf> {
-    common_dir(repo_root).map(|d| d.join("governance").join("claim-activity.json"))
 }
 
 pub(crate) fn checked_claim_path(

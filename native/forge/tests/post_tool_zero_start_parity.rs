@@ -41,28 +41,11 @@
 //!   accumulator timestamp and the mirror note's date line out of both the
 //!   live value and the frozen one.
 
-#[path = "../src/civil.rs"]
-mod civil;
-#[path = "../src/context_telemetry.rs"]
-mod context_telemetry;
-#[path = "../src/crg_refresh.rs"]
-#[allow(dead_code, unused_imports)]
-mod crg_refresh;
-#[path = "../src/instant.rs"]
-mod instant;
-// `crg_refresh::worker_command` resolves the worker interpreter through
-// `crate::interpreter`; the module is self-contained (same note as
-// `bash_pretooluse_hooks_parity.rs`).
-#[path = "../src/interpreter.rs"]
-#[allow(dead_code)]
-mod interpreter;
-#[path = "../src/obsidian_sync.rs"]
-#[allow(dead_code)]
-mod obsidian_sync;
-#[path = "../src/post_edit_audit.rs"]
-mod post_edit_audit;
-#[path = "../src/read_budget.rs"]
-mod read_budget;
+use forge::context_telemetry;
+use forge::crg_refresh;
+use forge::obsidian_sync;
+use forge::post_edit_audit;
+use forge::read_budget;
 
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -73,11 +56,7 @@ use std::sync::Mutex;
 const STAMP: &str = "2026-09-13T00:00:00.000+00:00";
 const PID: u32 = 3_831_796;
 
-/// Same env-var serialization contract as the other parity binaries:
-/// `#[path]`-including a module pulls its `#[cfg(test)] mod tests` in too, so
-/// this file's one test shares process-global env vars with `crg_refresh`'s,
-/// `read_budget`'s and `context_telemetry`'s own embedded tests and takes
-/// their locks alongside this file's own.
+/// Serializes this file's one test, which sets process-global env vars.
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);
@@ -567,15 +546,6 @@ fn load_expected() -> std::collections::BTreeMap<String, Value> {
 #[test]
 fn post_tool_use_native_hooks_match_the_frozen_corpus() {
     let _guard = ENV_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let _refresh_guard = crg_refresh::tests::ENV_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let _budget_guard = read_budget::tests::ENV_LOCK
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let _telemetry_guard = context_telemetry::tests::ENV_LOCK
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let saved_path = std::env::var_os("PATH");

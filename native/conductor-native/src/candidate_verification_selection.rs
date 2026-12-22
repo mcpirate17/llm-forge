@@ -4,7 +4,7 @@ use super::finding;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeSet, HashSet};
 
-fn strings(value: &Value) -> Vec<String> {
+pub(super) fn strings(value: &Value) -> Vec<String> {
     value
         .as_array()
         .into_iter()

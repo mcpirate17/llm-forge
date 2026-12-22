@@ -16,14 +16,12 @@
 //! retired. The shared native fixture and frozen expected lines continue to
 //! cover the original exposure contract without an interpreter.
 //!
-//! The session surface is included via `#[path]`; its shared resolver is now
-//! a native Forge library API. Historical expected data remains unchanged:
+//! The session surface and its shared resolver are native Forge library APIs. Historical expected data remains unchanged:
 //! only its explicitly retired command suffix is mapped to the native command.
 
 #[path = "../../conductor-native/tests/fixtures/workspace_exposure_corpus.rs"]
 mod corpus_fixture;
-#[path = "../src/workspace_hygiene.rs"]
-mod workspace_hygiene;
+use forge::workspace_hygiene;
 
 use serde_json::Value;
 use std::collections::BTreeMap;

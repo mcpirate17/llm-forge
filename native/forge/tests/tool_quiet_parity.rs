@@ -2,10 +2,8 @@
 //! Historical outputs were captured before retiring the interpreted hooks.
 //! The native test consumes only `tests/fixtures/tool_quiet_{corpus,expected}.json`;
 //! it never launches an interpreter or regenerates expectations from the subject.
-//! The binary-private module is included directly for these contracts.
 
-#[path = "../src/tool_quiet.rs"]
-mod tool_quiet;
+use forge::tool_quiet;
 
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -14,12 +12,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 use tool_quiet::QuietConfig;
 
-/// This file's one `#[test]` fn also runs `tool_quiet::tests::*` (pulled in
-/// via `#[path]` above) in the same binary on `cargo test`'s default
-/// multiple threads. Neither suite touches process-global state (no env
-/// vars, no shared files), so this lock exists only to match this crate's
-/// established parity-test shape, per the task's explicit instruction that
-/// any shared test mutex is locked with `unwrap_or_else(PoisonError::into_inner)`.
+/// This suite touches no process-global state; the lock keeps the shape of the
+/// other parity suites.
 static ENV_LOCK: Mutex<()> = Mutex::new(());
 
 static COUNTER: AtomicU32 = AtomicU32::new(0);

@@ -4,16 +4,8 @@
 //! this flag, `forge ledger rollup --repo /home/dev/Projects/LLM` died with
 //! "ambiguous argument 'main'" -- so the resolution and the fallback both
 //! get a real (synthetic) git repository each, not a parse-level fixture.
-//!
-//! Same `#[path]`-inclusion pattern as the other ledger integration tests:
-//! this binary crate has no lib target.
 
-#[path = "../src/json_canon.rs"]
-#[allow(dead_code)]
-mod json_canon;
-#[path = "../src/ledger/mod.rs"]
-#[allow(dead_code)]
-mod ledger;
+use forge::ledger;
 
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -427,7 +427,7 @@ pub(crate) mod tests {
     // both modules' tests live in the same `cargo test` binary -- so they take
     // `handlers::tests::ENV_LOCK` rather than declaring a second mutex: two
     // different mutexes guarding the same env var provide no mutual exclusion
-    // at all (the same convention `crg_refresh`'s `pub(crate)` lock documents).
+    // at all.
     use crate::handlers::tests::ENV_LOCK;
 
     #[test]
@@ -478,25 +478,6 @@ pub(crate) mod tests {
     #[test]
     fn run_post_tooluse_fully_native_merges_in_registry_order() {
         let _guard = ENV_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        // The store dir (`CRG_DATA_DIR`) and the read-budget ledger
-        // (`CRG_GATE_STATE_DIR`) are vars other modules' tests mutate under
-        // their own locks; take those locks too, like
-        // `crg_refresh_report_pre_handler_is_silent_with_no_marker_file`.
-        let _crg_guard = crate::crg_refresh::tests::ENV_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let _gate_guard = crate::crg_gate::tests::ENV_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        // read_budget's tests mutate READ_BUDGET_STEP_TOKENS and
-        // context_telemetry's mutate CONTEXT_TELEMETRY_PATH, both under their
-        // own pub(crate) locks -- this test depends on both vars' defaults.
-        let _budget_guard = crate::read_budget::tests::ENV_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let _telemetry_guard = crate::context_telemetry::tests::ENV_LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let dir = std::env::temp_dir().join(format!(

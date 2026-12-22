@@ -302,6 +302,11 @@ async fn process_rpc(state: &ServerState, request: Request<Body>) -> Response {
         Ok(inbound) => inbound,
         Err(error) => return rpc_error(id, StatusCode::OK, -32602, &error.to_string()),
     };
+    store_inbound(state, id, inbound).await
+}
+
+/// Records an accepted message and answers with its delivery receipt.
+async fn store_inbound(state: &ServerState, id: Value, inbound: Inbound) -> Response {
     let permit = match state.writers.clone().acquire_owned().await {
         Ok(permit) => permit,
         Err(_) => {
