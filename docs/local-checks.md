@@ -108,7 +108,8 @@ no external asset loader or new fallback was added. The `python-compat-tests`
 targets run in the `python-contracts` step until their adapters are retired.
 Existing ignored tests retain their stated prerequisites.
 
-Receipts and step logs live under `.git/forge-checks/run-*/`. `forge verify`
+Receipts and step logs live under `.git/forge-checks/run-*/`. Each check keeps the
+five newest attempts, its own included, and removes older ones. `forge verify`
 requires the latest attempt to have passed and rechecks log hashes, committed
 HEAD/tree, `origin/main`, the merge base, changed paths and the target branch's
 policy. The first policy commit uses its own committed copy; once a policy

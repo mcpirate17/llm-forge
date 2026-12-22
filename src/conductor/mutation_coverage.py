@@ -3,7 +3,7 @@
 This module discovers test files and checks them against registered receipts. It
 neither generates mutants nor runs campaigns, and it no longer scaffolds one: the
 ``scaffold`` subcommand wrote a hand-authored campaign stub whose next step was
-"add one first-order patch", which is the manual process KB-MUT-02 forbids. It
+"add one first-order patch", which is the forbidden manual process. It
 was removed on 2026-09-08. Campaigns come from
 ``conductor.mutation_campaign_generate``, scoped to the files the branch changed.
 

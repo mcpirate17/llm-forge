@@ -84,7 +84,7 @@ fn evaluate(policy: &Policy, results: &[CheckResult]) -> Value {
 fn exception(id: &str, check: &str, path: &str, fingerprint: Option<&str>) -> Value {
     json!({
         "id":id, "check":check, "path":path, "fingerprint":fingerprint,
-        "owner":"Tim", "justification":"Specific fixture exception for a known measured finding",
+        "owner":"Owner", "justification":"Specific fixture exception for a known measured finding",
         "expires":"2026-11-02"
     })
 }

@@ -261,21 +261,21 @@ fn dates_expiry_and_exact_waiver_metadata_are_preserved() {
 id="today"
 check="z_first"
 path="src/one.rs"
-owner="Tim"
+owner="Owner"
 justification="specific fixture exception justification"
 expires=2026-11-01
 [[exceptions]]
 id="expired"
 check="z_first"
 path="src/two.rs"
-owner="Tim"
+owner="Owner"
 justification="specific fixture exception justification"
 expires=2026-10-31
 [[value_waivers]]
 integration_base="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 nodeids=["tests/test_case.py::test_exact"]
 reason="specific fixture"
-approved_by="Tim"
+approved_by="Owner"
 approved_on=2026-10-01
 expires=2026-11-01
 "#;

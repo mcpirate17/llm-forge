@@ -162,7 +162,7 @@ fn the_vendor_pin_that_broke_codex_is_ignored() {
                 &tree,
                 &[
                     ("GOVERNANCE_OWNER", "codex"),
-                    ("CODEX_HOME", "/home/tim/.codex")
+                    ("CODEX_HOME", "/home/dev/.codex")
                 ]
             ),
             TREE_NAME

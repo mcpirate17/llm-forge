@@ -41,8 +41,9 @@ PROJECT_PACKAGES: tuple[str, ...] = (
 )
 NATIVE_CRATE = "conductor_native"
 NATIVE_SEAM = "_native.py"
-PATH_LITERALS: tuple[str, ...] = ("/home/tim", "/mnt/data")
-HOOK_LITERALS: tuple[str, ...] = ("research/", "/home/tim", "/mnt/data")
+# Any machine's home and mount roots, not one developer's.
+PATH_LITERALS: tuple[str, ...] = ("/home/", "/Users/", "/mnt/")
+HOOK_LITERALS: tuple[str, ...] = ("research/", *PATH_LITERALS)
 HOOK_EXCLUDED_SUBDIR = "project"
 
 # (conductor-relative path, kind, value, reason). ``kind`` is "import" for an import
@@ -64,6 +65,18 @@ ALLOWLIST: tuple[tuple[str, str, str, str], ...] = (
             "the checker must spell what it hunts",
         )
         for literal in PATH_LITERALS
+    ),
+    (
+        "crg_mcp_probe.py",
+        "literal",
+        "/home/",
+        "the probe searches server replies for leaked home paths",
+    ),
+    (
+        "project_paths.py",
+        "literal",
+        "/home/",
+        "the pattern matches any user's checkout, not one machine's",
     ),
 )
 

@@ -604,8 +604,8 @@ macro_rules! rule_b_case {
     };
 }
 rule_b_case!(rule_b_flags_research_literal, "research/");
-rule_b_case!(rule_b_flags_home_literal, "/home/tim");
-rule_b_case!(rule_b_flags_data_literal, "/mnt/data");
+rule_b_case!(rule_b_flags_home_literal, "/home/");
+rule_b_case!(rule_b_flags_data_literal, "/mnt/");
 
 #[test]
 fn rule_b_default_hook_dirs_cover_repo_and_standalone_layouts() {
@@ -695,8 +695,8 @@ macro_rules! rule_c_case {
         }
     };
 }
-rule_c_case!(rule_c_flags_home_literal, "/home/tim");
-rule_c_case!(rule_c_flags_data_literal, "/mnt/data");
+rule_c_case!(rule_c_flags_home_literal, "/home/");
+rule_c_case!(rule_c_flags_data_literal, "/mnt/");
 
 #[test]
 fn rule_d_flags_a_symbol_the_crate_does_not_export() {

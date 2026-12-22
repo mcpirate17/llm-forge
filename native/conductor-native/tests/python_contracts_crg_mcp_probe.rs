@@ -49,7 +49,7 @@ fn probe_fails_when_a_result_string_carries_an_absolute_path() {
             call_probe(
                 py,
                 case.root(),
-                &[("FAKE_LEAK", "/home/tim/Projects/LLM/conductor/gate.py:12")],
+                &[("FAKE_LEAK", "/home/dev/Projects/LLM/conductor/gate.py:12")],
                 Some(3),
             ),
             "absolute paths in results",
@@ -89,8 +89,8 @@ fn find_absolute_paths_scans_keys_and_nested_values() {
         let result = py_json(
             py,
             json!({
-                "content":[{"type":"text","text":"see /home/tim/x.py"}],
-                "meta":{"/home/tim/root":["nested",{"deep":"/srv/other"}]}
+                "content":[{"type":"text","text":"see /home/dev/x.py"}],
+                "meta":{"/home/dev/root":["nested",{"deep":"/srv/other"}]}
             }),
         );
         let hits = probe

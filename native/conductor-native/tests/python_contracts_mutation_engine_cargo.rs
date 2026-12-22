@@ -411,7 +411,7 @@ fn parallel_workers_may_not_share_one_cargo_build_directory() {
         subject
             .setattr(
                 "environment",
-                py_json(py, json!({"CARGO_TARGET_DIR":"/home/tim/.cargo/shared"})),
+                py_json(py, json!({"CARGO_TARGET_DIR":"/home/dev/.cargo/shared"})),
             )
             .unwrap();
         subject.setattr("jobs", 4).unwrap();

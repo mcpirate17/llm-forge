@@ -74,13 +74,13 @@ mod tests {
         let payload = json!({
             "agent_id": "a4922348ac368160a",
             "session_id": "6f59a2ad-4405-44c8-9b66-5849152ec629",
-            "transcript_path": "/home/tim/.claude/projects/-mnt-data-llm-scratch-forge-x/6f59a2ad-4405-44c8-9b66-5849152ec629.jsonl",
+            "transcript_path": "/home/dev/.claude/projects/-mnt-data-llm-scratch-forge-x/6f59a2ad-4405-44c8-9b66-5849152ec629.jsonl",
         });
         let path = derive(&payload).unwrap();
         assert_eq!(
             path,
             PathBuf::from(
-                "/home/tim/.claude/projects/-mnt-data-llm-scratch-forge-x/6f59a2ad-4405-44c8-9b66-5849152ec629/subagents/agent-a4922348ac368160a.jsonl"
+                "/home/dev/.claude/projects/-mnt-data-llm-scratch-forge-x/6f59a2ad-4405-44c8-9b66-5849152ec629/subagents/agent-a4922348ac368160a.jsonl"
             )
         );
     }

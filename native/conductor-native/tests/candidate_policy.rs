@@ -67,7 +67,7 @@ fn exception_scope_and_value_waiver_errors_are_exact() {
         "exception path is a forbidden blanket scope: '**'"
     );
     assert_eq!(parse_value_waivers(&json!([{"integration_base": "abc",
-        "nodeids": ["a.py::test_a"], "reason": "reason", "approved_by": "Tim",
+        "nodeids": ["a.py::test_a"], "reason": "reason", "approved_by":"Owner",
         "approved_on": "2026-09-01"}])).unwrap_err(),
         "value_waivers.integration_base must be the full 40-hex commit oid of the integration base it binds to: 'abc'");
 }
@@ -199,7 +199,7 @@ fn value_waiver_parser_refuses_empty_pattern_and_short_base() {
     let mut waiver = json!({
         "integration_base":"dddddddddddddddddddddddddddddddddddddddd",
         "nodeids":["conductor/test_repo_index.py::test_the_index_is_not_degenerate"],
-        "reason":"Bounded test value exception", "approved_by":"Tim",
+        "reason":"Bounded test value exception", "approved_by":"Owner",
         "approved_on":"2026-09-02", "expires":"2026-10-02"
     });
     let parsed = parse_value_waivers(&json!([waiver.clone()])).unwrap();

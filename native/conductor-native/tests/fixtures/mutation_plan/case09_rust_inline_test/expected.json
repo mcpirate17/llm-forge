@@ -27,7 +27,7 @@
         "crate_a/src/lib.rs": "bde5ad5e8353ce89c042f868955a28d3af6de0e8c0b0c457f48de89b3d08fb0e"
       },
       "survivor_baseline": [],
-      "survivor_baseline_note": "Empty and unrecorded. The FIRST engine run writes this list itself and flips survivor_baseline_recorded to true; every later run is scored against it, so a survivor that appears afterwards is a test that stopped defending its code. No agent ever writes this field -- hand-authored baselines are forbidden (KB-MUT-02), and an unrecorded baseline is why a fresh campaign used to be red on every run.",
+      "survivor_baseline_note": "Empty and unrecorded. The FIRST engine run writes this list itself and flips survivor_baseline_recorded to true; every later run is scored against it, so a survivor that appears afterwards is a test that stopped defending its code. No agent ever writes this field -- hand-authored baselines are forbidden, and an unrecorded baseline is why a fresh campaign used to be red on every run.",
       "survivor_baseline_recorded": false,
       "test_argv": [
         "cargo",
