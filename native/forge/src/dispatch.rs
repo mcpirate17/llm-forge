@@ -202,13 +202,7 @@ fn pretool_answer(payload: &Value, standalone: bool) -> Value {
 }
 
 fn print_answer(answer: &Value, protocol: Protocol, event: &str) -> Result<u8> {
-    let projected;
-    let answer = if protocol == Protocol::Claude {
-        answer
-    } else {
-        projected = crate::hook_protocol::project(protocol, event, answer);
-        &projected
-    };
+    let answer = crate::hook_protocol::project(protocol, event, answer);
     writeln!(std::io::stdout(), "{answer}").context("write native hook answer")?;
     Ok(0)
 }

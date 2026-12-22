@@ -346,6 +346,11 @@ Any value other than `"warn"` or `"enforce"` prints one stderr line
 and behaves as `enforce` -- an unrecognized value must never silently
 relax enforcement.
 
+**Forge never approves a command** (`hook_protocol.rs`), in either mode. A
+command that passes the guards gets no `permissionDecision`, so the client
+still asks when its own settings say to. The exception is a routed agent
+dispatch whose model Forge fills in, which the client applies as an allow.
+
 **Guards** (`warn_mode.rs`): a denial from the claim, graph-use, whole-file
 read, current-work, search-bounds or raw-pip guard becomes
 `additionalContext: "forge warn-only: not blocked, continuing -- <reason>"`,
