@@ -423,6 +423,7 @@ fn confined_cargo_cli_refuses_snapshot_source_and_test_drift() {
             fs::read_to_string(retained.join("worktree").join(path)).unwrap(),
             format!("{original}// changed\n")
         );
+        fs::remove_dir_all(&retained).unwrap();
     }
 }
 
@@ -508,6 +509,7 @@ fn confined_cargo_cli_refuses_live_source_drift() {
         fs::read_to_string(retained.join("worktree/src/lib.rs")).unwrap(),
         "pub fn value() -> bool { false }\n"
     );
+    fs::remove_dir_all(&retained).unwrap();
 }
 
 #[test]

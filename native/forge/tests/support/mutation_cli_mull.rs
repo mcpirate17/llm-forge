@@ -612,7 +612,6 @@ fn exercise(driver: &str, kind: &str) {
     );
     host.settle(&printed, &recorded);
     assert!(!host.uncertain.get(), "owned cleanup remains unverified");
-    std::mem::forget(host);
 }
 #[test]
 #[ignore = "requires pinned FORGE_TEST_MULL_CONFIG/SHA256, FORGE_TEST_BIN and delegated cgroup"]
