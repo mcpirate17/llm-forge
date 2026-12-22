@@ -32,6 +32,18 @@ Historical results and their exact source/runtime identities are in
 This portable package has a different source identity from the original external
 harness; do not assign historical measurements to its newly built executable.
 
+## What a user gets
+
+`measure_user_value` reports how large Forge's code views are compared with whole
+files, and how long each hook delays a tool call. It runs for about a minute and its
+report names no host path. Give it a disposable clone, because hooks write session
+state, and an otherwise idle machine, because the delays are wall time.
+
+```sh
+"$OUT/target/release/measure_user_value" --repo "$CLONE" --forge "$FORGE" \
+  --output "$OUT/user-value.json"
+```
+
 ## Python/native and real-source context
 
 ```sh
