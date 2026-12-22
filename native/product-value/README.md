@@ -35,7 +35,7 @@ harness; do not assign historical measurements to its newly built executable.
 ## What a user gets
 
 `measure_user_value` reports how large Forge's code views are compared with whole
-files, and how long each hook delays a tool call. It runs for about a minute and its
+files, and how long each hook delays a tool call. It runs for under a minute and its
 report names no host path. Give it a disposable clone, because hooks write session
 state, and an otherwise idle machine, because the delays are wall time.
 
@@ -43,6 +43,10 @@ state, and an otherwise idle machine, because the delays are wall time.
 "$OUT/target/release/measure_user_value" --repo "$CLONE" --forge "$FORGE" \
   --output "$OUT/user-value.json"
 ```
+
+Add `--transcript SESSION.jsonl` to run every Bash result of one Claude Code session
+through the trimming hook and report how many bytes it removes. Only sizes are
+reported. The figure is an upper limit: Claude can still open the saved full output.
 
 ## Python/native and real-source context
 

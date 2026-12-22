@@ -4,7 +4,8 @@ use anyhow::{ensure, Context, Result};
 use clap::Parser;
 use serde_json::{json, Value};
 use std::{
-    io::Write,
+    collections::HashSet,
+    io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::Mutex,
@@ -36,6 +37,10 @@ struct Args {
     samples: usize,
     #[arg(long, default_value_t = 4)]
     jobs: usize,
+    /// A Claude Code session file (.jsonl). Reports how much of its Bash output
+    /// Forge would have trimmed, as sizes only.
+    #[arg(long)]
+    transcript: Option<PathBuf>,
 }
 
 struct Size {
@@ -125,17 +130,22 @@ fn size_report(sizes: &[Size]) -> Value {
     Value::Array(rows.collect())
 }
 
-fn hook_once(args: &Args, state: &Path, event: &str, payload: &Value) -> Result<Duration> {
+fn hook_once(
+    args: &Args,
+    state: &Path,
+    event: &str,
+    payload: &Value,
+) -> Result<(Duration, Vec<u8>)> {
     let started = Instant::now();
     let mut child = Command::new(&args.forge)
         .args(["hook", event])
         .env("FORGE_MODE", "warn")
-        .env("FORGE_HOOK_STANDALONE", "1")
+        .env_remove("FORGE_HOOK_STANDALONE") // it skips every event but two
         .env("CLAUDE_PROJECT_DIR", &args.repo)
         .env("XDG_STATE_HOME", state)
         .current_dir(&args.repo)
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()?;
     child
@@ -143,8 +153,57 @@ fn hook_once(args: &Args, state: &Path, event: &str, payload: &Value) -> Result<
         .take()
         .context("hook stdin")?
         .write_all(payload.to_string().as_bytes())?;
-    ensure!(child.wait()?.success(), "{event} hook failed");
-    Ok(started.elapsed())
+    let output = child.wait_with_output()?;
+    ensure!(output.status.success(), "{event} hook failed");
+    Ok((started.elapsed(), output.stdout))
+}
+
+/// The text of every Bash result in one session file, each counted once.
+fn bash_results(lines: impl Iterator<Item = std::io::Result<String>>) -> Result<Vec<String>> {
+    let (mut bash, mut seen, mut found) = (HashSet::new(), HashSet::new(), Vec::new());
+    for line in lines {
+        let entry: Value = serde_json::from_str(&line?).context("session file line")?;
+        for block in entry["message"]["content"].as_array().into_iter().flatten() {
+            if block["type"] == "tool_use" && block["name"] == "Bash" {
+                bash.insert(block["id"].to_string());
+            }
+            let id = block["tool_use_id"].to_string();
+            if block["type"] != "tool_result" || !bash.contains(&id) || !seen.insert(id) {
+                continue;
+            }
+            found.push(match &block["content"] {
+                Value::String(text) => text.clone(),
+                other => other
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|part| part["text"].as_str())
+                    .collect(),
+            });
+        }
+    }
+    Ok(found)
+}
+
+fn trim_report(args: &Args, state: &Path, transcript: &Path) -> Result<Value> {
+    let results = bash_results(BufReader::new(std::fs::File::open(transcript)?).lines())?;
+    let (mut before, mut after, mut trimmed) = (0, 0, 0);
+    for text in &results {
+        let payload = json!({"session_id": "measure", "cwd": args.repo, "tool_name": "Bash",
+            "tool_input": {"command": "true"}, "tool_response": {"stdout": text}});
+        let answer: Value =
+            serde_json::from_slice(&hook_once(args, state, "PostToolUse", &payload)?.1)?;
+        let shown = &answer["hookSpecificOutput"]["updatedToolOutput"]["stdout"];
+        before += text.len();
+        after += shown.as_str().map_or(text.len(), str::len);
+        trimmed += usize::from(shown.is_string());
+    }
+    ensure!(before > 0, "the session file has no Bash output");
+    Ok(
+        json!({"bash_results": results.len(), "trimmed": trimmed, "bytes": before,
+        "bytes_after_trimming": after,
+        "percent_removed": (100.0 * (before - after) as f64 / before as f64).round()}),
+    )
 }
 
 /// Nearest-rank percentile of sorted times, in milliseconds to one decimal.
@@ -176,6 +235,12 @@ fn hook_report(args: &Args, state: &Path) -> Result<Value> {
             "PostToolUse",
             json!({"tool_name":"Bash","tool_input":{"command":"git status --short"},"tool_response":{"stdout":""}}),
         ),
+        (
+            "shell with 200 kB of output",
+            "PostToolUse",
+            json!({"tool_name":"Bash","tool_input":{"command":"make test"},
+                "tool_response":{"stdout":"0123456789abcdef\n".repeat(12_000)}}),
+        ),
     ];
     let mut rows = Vec::new();
     for (call, event, mut payload) in cases {
@@ -185,7 +250,7 @@ fn hook_report(args: &Args, state: &Path) -> Result<Value> {
             hook_once(args, state, event, &payload)?;
         }
         let mut times = (0..args.samples)
-            .map(|_| hook_once(args, state, event, &payload))
+            .map(|_| Ok(hook_once(args, state, event, &payload)?.0))
             .collect::<Result<Vec<_>>>()?;
         times.sort();
         rows.push(json!({"event": event, "call": call, "samples": times.len(),
@@ -203,7 +268,7 @@ fn main() -> Result<()> {
     let version = Command::new(&args.forge).arg("--version").output()?;
     // Hooks first: the size pass keeps every worker busy and would slow them.
     let hooks = hook_report(&args, state.path())?;
-    let report = json!({
+    let mut report = json!({
         "schema": "forge-user-value-v1",
         "source_commit": git(&args.repo, &["rev-parse", "HEAD"])?.trim(),
         "forge": String::from_utf8_lossy(&version.stdout).trim(),
@@ -211,6 +276,9 @@ fn main() -> Result<()> {
         "hook_delay": hooks,
         "code_views": size_report(&sizes(&args, state.path())?),
     });
+    if let Some(transcript) = &args.transcript {
+        report["bash_output_trimming"] = trim_report(&args, state.path(), transcript)?;
+    }
     std::fs::write(&args.output, serde_json::to_string_pretty(&report)? + "\n")?;
     Ok(())
 }
@@ -241,6 +309,23 @@ mod tests {
         );
         assert_eq!(rows[1]["files"], 1);
         assert_eq!(rows[2]["context"]["percent_of_file"], Value::Null);
+    }
+
+    #[test]
+    fn a_session_file_counts_each_bash_result_once_and_no_other_tool() {
+        let lines = [
+            json!({"type": "summary"}),
+            json!({"message": {"content": "plain text"}}),
+            json!({"message": {"content": [{"type": "tool_use", "id": "a", "name": "Bash"},
+                {"type": "tool_use", "id": "b", "name": "Read"}]}}),
+            json!({"message": {"content": [{"type": "tool_result", "tool_use_id": "a",
+                "content": [{"type": "text", "text": "one"}, {"type": "text", "text": "two"}]}]}}),
+            json!({"message": {"content": [{"type": "tool_result", "tool_use_id": "a", "content": "x"},
+                {"type": "tool_result", "tool_use_id": "b", "content": "file"}]}}),
+        ];
+        let found = bash_results(lines.iter().map(|line| Ok(line.to_string()))).unwrap();
+        assert_eq!(found, ["onetwo"]);
+        assert!(bash_results([Ok("not json".to_string())].into_iter()).is_err());
     }
 
     #[test]

@@ -1,0 +1,89 @@
+{
+ "schema": "forge-agent-trial-v1",
+ "model": "claude-sonnet-5-6",
+ "repository_commit": "e68564d5a2345a3a7bddd5e0e2feb374c456a741",
+ "questions": "The six questions in agent-trial-code-questions.json, three runs each.",
+ "setups": {
+  "plain": "Claude Code with Read, Grep, Glob and Bash; no Forge.",
+  "trimming": "The same, plus Forge's PostToolUse hook, which trims long tool output."
+ },
+ "result": "No measurable difference. Tool output seldom reached the limit in these short sessions.",
+ "limits": [
+  "Code-reading questions about one repository; no edits and no long build or test logs.",
+  "The two setups were interleaved, four sessions at a time. Input tokens include cached input."
+ ],
+ "totals": {
+  "plain": {
+   "sessions": 18,
+   "correct": 18,
+   "cost_usd": 1.54,
+   "turns": 127,
+   "input_tokens": 1355143,
+   "output_tokens": 36929,
+   "tool_calls": 109,
+   "trimmed_results": 0
+  },
+  "trimming": {
+   "sessions": 18,
+   "correct": 18,
+   "cost_usd": 1.53,
+   "turns": 130,
+   "input_tokens": 1363996,
+   "output_tokens": 37357,
+   "tool_calls": 112,
+   "trimmed_results": 6
+  }
+ },
+ "percent_change_from_plain_95pc_interval": {
+  "cost_usd": [
+   -10,
+   11
+  ],
+  "turns": [
+   -8,
+   14
+  ],
+  "input_tokens": [
+   -12,
+   15
+  ]
+ },
+ "sessions": [
+  {"setup": "plain", "question": 1, "run": 1, "correct": true, "cost_usd": 0.13786, "turns": 9, "input_tokens": 127421, "output_tokens": 2958, "tool_calls": 8, "trimmed_results": 0},
+  {"setup": "plain", "question": 1, "run": 2, "correct": true, "cost_usd": 0.15511, "turns": 14, "input_tokens": 172956, "output_tokens": 3305, "tool_calls": 13, "trimmed_results": 0},
+  {"setup": "plain", "question": 1, "run": 3, "correct": true, "cost_usd": 0.1038, "turns": 14, "input_tokens": 108394, "output_tokens": 3470, "tool_calls": 13, "trimmed_results": 0},
+  {"setup": "plain", "question": 2, "run": 1, "correct": true, "cost_usd": 0.06204, "turns": 5, "input_tokens": 35499, "output_tokens": 1571, "tool_calls": 4, "trimmed_results": 0},
+  {"setup": "plain", "question": 2, "run": 2, "correct": true, "cost_usd": 0.05981, "turns": 5, "input_tokens": 37050, "output_tokens": 1591, "tool_calls": 4, "trimmed_results": 0},
+  {"setup": "plain", "question": 2, "run": 3, "correct": true, "cost_usd": 0.05416, "turns": 5, "input_tokens": 52461, "output_tokens": 1642, "tool_calls": 4, "trimmed_results": 0},
+  {"setup": "plain", "question": 3, "run": 1, "correct": true, "cost_usd": 0.07369, "turns": 5, "input_tokens": 58424, "output_tokens": 1569, "tool_calls": 4, "trimmed_results": 0},
+  {"setup": "plain", "question": 3, "run": 2, "correct": true, "cost_usd": 0.06728, "turns": 7, "input_tokens": 57596, "output_tokens": 1726, "tool_calls": 6, "trimmed_results": 0},
+  {"setup": "plain", "question": 3, "run": 3, "correct": true, "cost_usd": 0.07383, "turns": 6, "input_tokens": 60018, "output_tokens": 1894, "tool_calls": 5, "trimmed_results": 0},
+  {"setup": "plain", "question": 4, "run": 1, "correct": true, "cost_usd": 0.09424, "turns": 7, "input_tokens": 84741, "output_tokens": 2002, "tool_calls": 6, "trimmed_results": 0},
+  {"setup": "plain", "question": 4, "run": 2, "correct": true, "cost_usd": 0.09675, "turns": 4, "input_tokens": 66872, "output_tokens": 1839, "tool_calls": 3, "trimmed_results": 0},
+  {"setup": "plain", "question": 4, "run": 3, "correct": true, "cost_usd": 0.08147, "turns": 5, "input_tokens": 62191, "output_tokens": 1620, "tool_calls": 4, "trimmed_results": 0},
+  {"setup": "plain", "question": 5, "run": 1, "correct": true, "cost_usd": 0.11692, "turns": 10, "input_tokens": 92370, "output_tokens": 2266, "tool_calls": 9, "trimmed_results": 0},
+  {"setup": "plain", "question": 5, "run": 2, "correct": true, "cost_usd": 0.11036, "turns": 9, "input_tokens": 117728, "output_tokens": 2315, "tool_calls": 8, "trimmed_results": 0},
+  {"setup": "plain", "question": 5, "run": 3, "correct": true, "cost_usd": 0.0947, "turns": 8, "input_tokens": 108019, "output_tokens": 2140, "tool_calls": 7, "trimmed_results": 0},
+  {"setup": "plain", "question": 6, "run": 1, "correct": true, "cost_usd": 0.06079, "turns": 5, "input_tokens": 38876, "output_tokens": 1853, "tool_calls": 4, "trimmed_results": 0},
+  {"setup": "plain", "question": 6, "run": 2, "correct": true, "cost_usd": 0.05101, "turns": 4, "input_tokens": 38362, "output_tokens": 1539, "tool_calls": 3, "trimmed_results": 0},
+  {"setup": "plain", "question": 6, "run": 3, "correct": true, "cost_usd": 0.04847, "turns": 5, "input_tokens": 36165, "output_tokens": 1629, "tool_calls": 4, "trimmed_results": 0},
+  {"setup": "trimming", "question": 1, "run": 1, "correct": true, "cost_usd": 0.16446, "turns": 10, "input_tokens": 144096, "output_tokens": 3460, "tool_calls": 9, "trimmed_results": 2},
+  {"setup": "trimming", "question": 1, "run": 2, "correct": true, "cost_usd": 0.10262, "turns": 12, "input_tokens": 86684, "output_tokens": 3212, "tool_calls": 11, "trimmed_results": 2},
+  {"setup": "trimming", "question": 1, "run": 3, "correct": true, "cost_usd": 0.10095, "turns": 12, "input_tokens": 108108, "output_tokens": 2972, "tool_calls": 11, "trimmed_results": 1},
+  {"setup": "trimming", "question": 2, "run": 1, "correct": true, "cost_usd": 0.08344, "turns": 7, "input_tokens": 70869, "output_tokens": 2072, "tool_calls": 6, "trimmed_results": 0},
+  {"setup": "trimming", "question": 2, "run": 2, "correct": true, "cost_usd": 0.05875, "turns": 5, "input_tokens": 36714, "output_tokens": 1663, "tool_calls": 4, "trimmed_results": 0},
+  {"setup": "trimming", "question": 2, "run": 3, "correct": true, "cost_usd": 0.05433, "turns": 5, "input_tokens": 35806, "output_tokens": 1703, "tool_calls": 4, "trimmed_results": 0},
+  {"setup": "trimming", "question": 3, "run": 1, "correct": true, "cost_usd": 0.0797, "turns": 8, "input_tokens": 76305, "output_tokens": 1897, "tool_calls": 7, "trimmed_results": 0},
+  {"setup": "trimming", "question": 3, "run": 2, "correct": true, "cost_usd": 0.06258, "turns": 6, "input_tokens": 58207, "output_tokens": 1473, "tool_calls": 5, "trimmed_results": 0},
+  {"setup": "trimming", "question": 3, "run": 3, "correct": true, "cost_usd": 0.09341, "turns": 7, "input_tokens": 91512, "output_tokens": 1566, "tool_calls": 6, "trimmed_results": 0},
+  {"setup": "trimming", "question": 4, "run": 1, "correct": true, "cost_usd": 0.11717, "turns": 5, "input_tokens": 104486, "output_tokens": 2020, "tool_calls": 4, "trimmed_results": 1},
+  {"setup": "trimming", "question": 4, "run": 2, "correct": true, "cost_usd": 0.08588, "turns": 8, "input_tokens": 71735, "output_tokens": 2254, "tool_calls": 7, "trimmed_results": 0},
+  {"setup": "trimming", "question": 4, "run": 3, "correct": true, "cost_usd": 0.08369, "turns": 7, "input_tokens": 82257, "output_tokens": 2126, "tool_calls": 6, "trimmed_results": 0},
+  {"setup": "trimming", "question": 5, "run": 1, "correct": true, "cost_usd": 0.11299, "turns": 8, "input_tokens": 87126, "output_tokens": 2153, "tool_calls": 7, "trimmed_results": 0},
+  {"setup": "trimming", "question": 5, "run": 2, "correct": true, "cost_usd": 0.09675, "turns": 11, "input_tokens": 121966, "output_tokens": 2301, "tool_calls": 10, "trimmed_results": 0},
+  {"setup": "trimming", "question": 5, "run": 3, "correct": true, "cost_usd": 0.08554, "turns": 6, "input_tokens": 61276, "output_tokens": 1719, "tool_calls": 5, "trimmed_results": 0},
+  {"setup": "trimming", "question": 6, "run": 1, "correct": true, "cost_usd": 0.04996, "turns": 4, "input_tokens": 44827, "output_tokens": 1422, "tool_calls": 3, "trimmed_results": 0},
+  {"setup": "trimming", "question": 6, "run": 2, "correct": true, "cost_usd": 0.05264, "turns": 5, "input_tokens": 45861, "output_tokens": 1742, "tool_calls": 4, "trimmed_results": 0},
+  {"setup": "trimming", "question": 6, "run": 3, "correct": true, "cost_usd": 0.04719, "turns": 4, "input_tokens": 36161, "output_tokens": 1602, "tool_calls": 3, "trimmed_results": 0}
+ ]
+}
