@@ -8,6 +8,18 @@ use std::io::Write;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, MutexGuard};
+
+/// One test copies an executable while the other starts processes. A child forked
+/// during the copy briefly holds the write descriptor, and running the copy then
+/// fails with "Text file busy", so the tests take turns.
+static FORKS: Mutex<()> = Mutex::new(());
+
+fn forks() -> MutexGuard<'static, ()> {
+    FORKS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 fn command(binary: &Path, root: &Path) -> Command {
     let mut command = Command::new(binary);
@@ -101,6 +113,7 @@ fn runtime_smoke(binary: &Path) {
 
 #[test]
 fn relocated_executable_runs_without_interpreters_compilers_or_source_checkout() {
+    let _turn = forks();
     let prefix = support::Host::new();
     let directory = prefix.0.join("bin");
     fs::DirBuilder::new()
@@ -116,6 +129,7 @@ fn relocated_executable_runs_without_interpreters_compilers_or_source_checkout()
 #[test]
 #[ignore = "requires a native make install prefix in FORGE_INSTALL_ROOT"]
 fn installed_executable_runs_without_interpreters_compilers_or_source_checkout() {
+    let _turn = forks();
     let prefix = PathBuf::from(std::env::var_os("FORGE_INSTALL_ROOT").expect("FORGE_INSTALL_ROOT"))
         .canonicalize()
         .unwrap();
