@@ -608,3 +608,44 @@ fn index_selection_deduplicates_versions_without_importing_unrelated_names() {
         ])
     );
 }
+
+#[test]
+fn unrelated_sibling_activity_in_an_ancestor_does_not_refuse_the_cache() {
+    let f = Fixture::new(1);
+    source_group_modes(&f.cache);
+    let done = std::sync::atomic::AtomicBool::new(false);
+    let sibling = f._root.path().join("sibling");
+    let outcome = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                fs::create_dir(&sibling).unwrap();
+                fs::remove_dir(&sibling).unwrap();
+            }
+        });
+        let outcome = (0..2000).try_for_each(|_| io::PublicCache::open(&f.cache).map(drop));
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        outcome
+    });
+    outcome.unwrap();
+}
+
+#[test]
+fn a_replaced_or_repermissioned_ancestor_is_still_refused() {
+    let root = tempfile::tempdir().unwrap();
+    let parent = cap_std::fs::Dir::open_ambient_dir(root.path(), cap_std::ambient_authority())
+        .unwrap();
+    let ancestor = root.path().join("ancestor");
+    directory(&ancestor);
+    let stat = || parent.symlink_metadata("ancestor").unwrap();
+    let before = stat();
+    directory(&ancestor.join("sibling"));
+    assert!(io::same_directory(&before, &stat(), true));
+    assert!(!io::same_directory(&before, &stat(), false));
+    fs::set_permissions(&ancestor, fs::Permissions::from_mode(0o750)).unwrap();
+    assert!(!io::same_directory(&before, &stat(), true));
+    fs::set_permissions(&ancestor, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(io::same_directory(&before, &stat(), true));
+    fs::rename(&ancestor, root.path().join("moved")).unwrap();
+    directory(&ancestor);
+    assert!(!io::same_directory(&before, &stat(), true));
+}

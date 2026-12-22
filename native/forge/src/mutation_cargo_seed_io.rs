@@ -259,18 +259,18 @@ fn child(
     parent: &Dir,
     name: &std::ffi::OsStr,
     policy: ReadPolicy,
-    sticky_ancestor: bool,
+    ancestor: bool,
 ) -> Result<Dir> {
     let before = parent.symlink_metadata(name)?;
-    let sticky = sticky_ancestor && before.uid() == 0 && before.mode() & libc::S_ISVTX != 0;
+    let sticky = ancestor && before.uid() == 0 && before.mode() & libc::S_ISVTX != 0;
     ensure!(
         before.is_dir() && (policy.allows(&before) || sticky),
         "unsafe seed directory ownership/mode"
     );
     let opened = Dir::from_std_file(parent.open_with(name, &dir_options())?.into_std());
     ensure!(
-        stamp(&before) == stamp(&opened.dir_metadata()?)
-            && stamp(&before) == stamp(&parent.symlink_metadata(name)?),
+        same_directory(&before, &opened.dir_metadata()?, ancestor)
+            && same_directory(&before, &parent.symlink_metadata(name)?, ancestor),
         "opened/named seed directory identity changed"
     );
     Ok(opened)
@@ -316,6 +316,15 @@ pub(super) fn extracted_file(
             .mode(if executable { 0o700 } else { 0o600 })
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC),
     )?)
+}
+/// An ancestor such as `/tmp` changes times and link count whenever anyone
+/// else uses it, so only its identity and permissions are compared.
+pub(super) fn same_directory(before: &Metadata, after: &Metadata, ancestor: bool) -> bool {
+    if !ancestor {
+        return stamp(before) == stamp(after);
+    }
+    (before.dev(), before.ino(), before.uid(), before.mode())
+        == (after.dev(), after.ino(), after.uid(), after.mode())
 }
 pub(super) type Stamp = (u64, u64, u64, u32, u32, u64, i64, i64, i64, i64);
 pub(super) fn stamp(m: &Metadata) -> Stamp {
