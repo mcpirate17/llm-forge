@@ -357,7 +357,8 @@ fn guest_records_nothing_until_the_command_line_makes_sense() {
                 &format!("{folder}/equivalence_guest_fixture.py"),
                 "--json",
                 report.to_str().unwrap(),
-                &format!("{folder}/no_such_test.py"),
+                // A file without tests: pytest runs, and nothing is called.
+                &format!("{folder}/equivalence_guest_fixture.py"),
                 "--function",
                 "inert",
                 "--function",
@@ -532,4 +533,60 @@ fn guest_records_pytest_tensors_and_measures_real_ablations() {
             && r["verdict"] == "NO_DIFFERENCE_OBSERVED"));
     });
     std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Probes a one-function module with `driver` as its only test file.
+fn probe_with_driver(py: Python<'_>, name: &str, driver: &str) -> PyResult<String> {
+    let root = std::env::temp_dir().join(format!("forge-driver-{name}-{}", std::process::id()));
+    std::fs::create_dir_all(&root).unwrap();
+    let module = root.join(format!("{name}.py"));
+    let test = root.join(format!("test_{name}.py"));
+    std::fs::write(&module, "def plain(x):\n    return x + 1\n").unwrap();
+    std::fs::write(&test, driver).unwrap();
+    let path = py.import("sys").unwrap().getattr("path").unwrap();
+    path.call_method1("insert", (0, root.to_str().unwrap()))
+        .unwrap();
+    let result = equivalence_probe_guest(
+        py,
+        module.to_str().unwrap(),
+        name,
+        vec![test.to_str().unwrap().to_owned()],
+        vec!["plain".to_owned()],
+        1e-6,
+        30.0,
+        None,
+    );
+    std::fs::remove_dir_all(root).unwrap();
+    result
+}
+
+#[test]
+fn drivers_that_never_ran_are_an_error_and_a_failing_test_is_not() {
+    let _turn = turn();
+    Python::initialize();
+    Python::attach(|py| {
+        let error = probe_with_driver(
+            py,
+            "driver_import_error",
+            "import no_such_module_for_this_test\n\ndef test_it():\n    pass\n",
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            error.contains("exit code 2") && error.contains("test_driver_import_error.py"),
+            "{error}"
+        );
+        // The assertion fails, but the call before it was recorded.
+        let rows = probe_with_driver(
+            py,
+            "driver_failing_test",
+            "from driver_failing_test import plain\n\ndef test_it():\n    assert plain(1) == 0\n",
+        )
+        .unwrap();
+        let rows: Vec<serde_json::Value> = serde_json::from_str(&rows).unwrap();
+        assert!(
+            !rows.is_empty() && rows.iter().all(|row| row["calls_seen"] == 1),
+            "{rows:?}"
+        );
+    });
 }

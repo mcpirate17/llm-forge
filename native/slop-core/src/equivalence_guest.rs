@@ -722,9 +722,24 @@ fn record_many<'py>(
             .import("pytest")
             .and_then(|pytest| pytest.call_method1("main", (args,)));
         restore_all(py, restores)?;
-        result?;
+        drivers_ran(result?.extract()?, tests)?;
     }
     Ok(out)
+}
+
+/// A failing test still drives the code, and a file without tests reaches nothing.
+/// Any other pytest code means the drivers never ran, which is not "not reached".
+fn drivers_ran(code: i32, tests: &[String]) -> PyResult<()> {
+    const OK: i32 = 0;
+    const TESTS_FAILED: i32 = 1;
+    const NO_TESTS_COLLECTED: i32 = 5;
+    match code {
+        OK | TESTS_FAILED | NO_TESTS_COLLECTED => Ok(()),
+        _ => Err(pyo3::exceptions::PyRuntimeError::new_err(format!(
+            "pytest could not run the driver tests (exit code {code}): {}",
+            tests.join(" ")
+        ))),
+    }
 }
 /// Guest child entry point. The caller must supply a private candidate snapshot and
 /// an explicitly authorized Python host; no source is edited by this entry point.
