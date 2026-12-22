@@ -298,3 +298,47 @@ fn report_tool_is_opt_in_and_accepts_only_bounded_output_budget() {
         assert!(registry.validate_call(&call(args), false).is_err());
     }
 }
+
+#[test]
+fn the_compact_listing_keeps_every_tool_and_is_at_least_seven_percent_smaller() {
+    use crate::harness::mcp_schemas::{Advertised, Listing};
+    let everything = policy();
+    let mut documented = policy();
+    documented.context = None;
+    documented.workspace = None;
+    documented.code_indexes.clear();
+    documented.memory_indexes.clear();
+    let mut source_only = documented.clone();
+    source_only.write_paths.clear();
+    source_only.programs.clear();
+    for policy in [everything, documented, source_only] {
+        let full = catalog(&policy);
+        let listed = Advertised::new(&full, Listing::Compact).catalog;
+        assert_eq!(Advertised::new(&full, Listing::Full).catalog, full);
+        // Clients compile what they are given; a shorter listing must still be valid.
+        ToolRegistry::from_json(&listed.to_string()).unwrap();
+        let outline = |catalog: &Value| -> Vec<Value> {
+            catalog["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|tool| {
+                    let schema = &tool["inputSchema"];
+                    let fields: Vec<_> = schema["properties"].as_object().unwrap().keys().collect();
+                    json!([
+                        tool["name"],
+                        tool["description"],
+                        tool["annotations"],
+                        schema["required"],
+                        schema["additionalProperties"],
+                        fields
+                    ])
+                })
+                .collect()
+        };
+        assert_eq!(outline(&listed), outline(&full));
+        let (before, after) = (full.to_string().len(), listed.to_string().len());
+        println!("{} tools: {before} -> {after} bytes", outline(&full).len());
+        assert!(after * 100 <= before * 93, "{before} -> {after} bytes");
+    }
+}

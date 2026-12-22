@@ -277,8 +277,13 @@ only protocol messages go to stdout. It supports
 and legacy `initialize`/`notifications/initialized` for 2025-11-25, 2025-06-18
 and 2025-03-26. Modern discovery/catalog results have private cache scope.
 
-The adapter exposes the operator's exact catalog through `tools/list` and forwards
-validated `tools/call` requests. It handles at most 16 in-flight calls while
+The adapter exposes every tool in the operator's catalog through `tools/list` and
+forwards validated `tools/call` requests. By default the listed schemas leave out
+bounds a model does not need (non-empty strings, string limits of 4,096 characters
+or more, the largest 64-bit integer), which shortens the listing by roughly 6–10%. Calls are
+still checked against the exact catalog, and an error about a length or range names
+the bounds that were not listed. Add `--full-schemas` to list the catalog unchanged;
+`forge mcp` treats an entry with that argument as customized. It handles at most 16 in-flight calls while
 remaining responsive to other requests during long terminal reads. Repeated
 in-flight RPC IDs fail; malformed parameters cannot become valid through JSON
 key collapse. Tool failures are visible content with `isError:true`.
