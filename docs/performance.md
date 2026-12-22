@@ -35,9 +35,6 @@ faster ones.
   `forge code context` returns 20% of the bytes of files of 8 kB and up, and
   53% under 2 kB, where 21 of 100 views were no smaller than the file. See
   [Context an agent does not have to read](#context-an-agent-does-not-have-to-read).
-- **Fewer tokens for a signature question.** One function's signatures in place
-  of the whole file: 2,455 → 383 tokens (84.4% fewer). See
-  [Context an agent does not have to read](#context-an-agent-does-not-have-to-read).
 - **Smaller long context.** One compaction fixture: 57,430 → 3,277 tokens; a
   repeat run 75.87 ms → 2.65 ms. Same table; no receipt file.
 - **Warm MCP calls skip a process start.** `code fold` takes 39.9 µs through the
@@ -125,7 +122,6 @@ in [search](search.md).
 
 | What was compared | Result | Commit | Raw values |
 | --- | --- | --- | --- |
-| Whole file against a signature projection of one function, graph off | 5,712 → 1,140 bytes; 2,455 → 383 tokens (84.4% fewer). Function bodies are omitted, so this answers a signature question, not a full read | `ef50dcb` | [python-native-ef50dcb](benchmarks/product-value/python-native-ef50dcb.json) |
 | Context compaction of one long fixture | 57,430 → 3,277 rendered tokens, plus a separate 512-token reserve; 29 old groups dropped, originals recoverable | none recorded | no receipt file; bench `native/forge/benches/context.rs` |
 | Compacting the same input a second time | 75.87 ms → 2.65 ms with the count cache and verified recovery reuse | none recorded | no receipt file; same bench |
 | Code search over a built index, 24 labelled queries | warm p50 0.461 ms (BM25), 0.476 ms (hybrid exact), 0.498 ms (hybrid HNSW); 144 of 144 retrievals completed | `6630b37` | [native-retrieval-6630b37](benchmarks/native-retrieval-6630b37.json) |
@@ -221,8 +217,6 @@ uniformly faster.
 | `forge mutation evidence`, changed files | 40 ms | 50 ms | slower | `d1fc4dd` | same file |
 | Mutation coverage report | 100 ms | 180 ms | 80% slower | `d1fc4dd` | same file |
 | Mutation canary report | 100 ms | 180 ms | 80% slower | `d1fc4dd` | same file |
-| Console-script relocation, 16 scripts | 15.75 ms | 21.68 ms | 38% slower (1.38 times) | `ef50dcb` | [python-native-ef50dcb](benchmarks/product-value/python-native-ef50dcb.json) |
-| Console-script relocation, 256 scripts | 30.01 ms | 321.72 ms | 10.7 times slower: the native path does pinning, locking and 768 fsync calls that the Python path did not | `ef50dcb` | same file |
 
 All values are medians. The four mutation rows use six samples per arm on a
 clock with 10 ms resolution, so differences under 10 ms are not resolved. The
@@ -230,10 +224,10 @@ backlog rows use 20 scored samples per arm and the test-import report 30.
 Outputs matched byte for byte in every comparison. The native commands also
 re-check inputs that the Python ones did not.
 
-**Relocation method.** The fixture holds hardlinked files, LF and CRLF
-shebangs and a symlink. Each size ran 3 warmups and 21 alternating Python and
-native pairs. Wall time includes CLI start; CPU time and peak memory come from
-`wait4`. All 96 timed and 96 idempotence attempts completed.
+Moving a virtualenv's launchers (`forge worktree-runtime`) was also slower than the
+Python it replaced: 38% at 16 scripts and 10.7 times at 256, where the native
+path adds locking and 768 fsync calls. That benchmark is retired; its receipts
+are in Git history at `f06c050` under `docs/benchmarks/product-value/`.
 
 Native-only changes, each measured before and after on the native path:
 
@@ -241,17 +235,9 @@ Native-only changes, each measured before and after on the native path:
 | --- | ---: | ---: | --- | --- |
 | Equivalence capture with 1,000 extra files: skip an unused workspace copy | 421.2 ms p50 | 2.14 ms p50 | `fdd816e` → `8dbdc85` | [equivalence-capture](../research/performance/forge-program-20261106-equivalence-capture.json) |
 | Secret scan of one 4,000-line file with 4,000 findings: index line starts once | 30.6 ms | 2.11 ms | first recorded in `f5bb18c` | no receipt file; `candidate_scan` bench in `native/conductor-native` |
-| Relocation, 256 scripts: reuse verified directory capabilities | 321.040 ms wall p50, 34.245 ms CPU | 315.810 ms wall p50, 24.061 ms CPU | `ef50dcb` → `0cb1100` | [native-ef50dcb-0cb1100](benchmarks/product-value/native-ef50dcb-0cb1100.json) |
-| Relocation, 16 scripts, same change | 21.397 ms wall p50, 3.214 ms CPU | 20.815 ms wall p50, 2.617 ms CPU | `ef50dcb` → `0cb1100` | same file |
 
 Clean files (no findings) did not change in the scan benchmark: about 5.6 µs
-before and after. The relocation change cut CPU by 29.74% and wall time by
-1.63% at 256 scripts, a small wall change. Peak memory rose from 14.54 to
-15.02 MiB at 16 scripts and from 20.71 to 21.34 MiB at 256, and the 16-script
-wall p95 rose from 21.870 to 22.512 ms. `openat` and `openat2` calls fell from 31,717
-([before](benchmarks/product-value/profile-ef50dcb.json)) to 1,583
-([after](benchmarks/product-value/profile-0cb1100.json)); all 768 fsync calls
-remained. No Python comparison was run after this change.
+before and after.
 
 ## Session cost on your own project
 

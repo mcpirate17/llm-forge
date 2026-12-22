@@ -123,12 +123,12 @@ The Qwen and Grok hooks run `forge mailbox --host /path/to/host startup-hook --p
 ### Older Claude-only interface
 
 ```sh
-forge hooks install --host /path/to/host --mode warn --standalone --dry-run
+forge hooks install --host /path/to/host --mode warn --dry-run
 forge hooks status --host /path/to/host
 forge hooks uninstall --host /path/to/host --dry-run
 ```
 
-`forge hooks install` and `uninstall` write at once; `--dry-run` prints the diff. Before its first write, install copies an existing `.claude/settings.json` to `.claude/settings.pre-forge.bak.json` and never overwrites that copy; `uninstall` leaves it in place. `--standalone` installs only PreToolUse and SubagentStop instead of all five events; the edit gate above applies either way. Prefer `forge providers`.
+`forge hooks install` and `uninstall` write at once; `--dry-run` prints the diff. Before its first write, install copies an existing `.claude/settings.json` to `.claude/settings.pre-forge.bak.json` and never overwrites that copy; `uninstall` leaves it in place. The default installs all five events and is the one to use. `--standalone` installs only PreToolUse and SubagentStop, so long tool output is not trimmed; the edit gate above applies either way. Prefer `forge providers`.
 
 ## Optional MCP connection
 

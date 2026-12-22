@@ -227,22 +227,7 @@ enforced in the adapters and asserted in `test_mutation_engine_*.py`.
   trailing `**` behaves like a single `*`, which would silently drop a whole new
   subdirectory from a corpus while the campaign kept reporting green.
 
-## What is measured today
-
-| | in the repo | under a generated campaign |
-|---|---|---|
-| Python | 2,117 modules, 761,780 lines | 5 modules |
-| Rust | 9 crates, ~72,000 lines | 1 crate (196 mutants) |
-| C / C++ | `aria_core/src/cpu` | 35 files, 546 mutants |
-
-Measured scores, for calibration: the C++ kernels catch **63%** of generated
-bugs, and the mechanical Python sweep catches **61%**. Two unrelated tools on two
-languages landing in the same place is the argument that the instrument is
-honest. Neither resembles the 1.0 the hand-authored campaigns publish.
-
 ## Related
 
 - `KB-MUT-02` -- `docs/mutation.md`, the rules for authoring, running and
   consuming campaigns at the gate.
-- `research/notes/generated_mutation_engine_2026-09-06.md` -- how each of the
-  above was measured, including the runs that were wrong first.

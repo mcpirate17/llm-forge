@@ -282,11 +282,13 @@ hard deny.
 ## Installing
 
 ```
-forge hooks install --host <project-root> --standalone
+forge hooks install --host <project-root>
 ```
 
-This writes the `PreToolUse` (matcher `.*`) and `SubagentStop` entries,
-each prefixed with `FORGE_MODE` and `FORGE_HOOK_STANDALONE=1`, and keeps
-every other entry in the settings file. Without `--standalone` it installs
-all of forge's hook events. Status, uninstall, the backup file and the
-switch from warn to enforce are in [install.md](install.md).
+This writes an entry for each of forge's hook events, prefixed with
+`FORGE_MODE`, and keeps every other entry in the settings file. Add
+`--standalone` only to try routing and caps by themselves: it writes just
+`PreToolUse` (matcher `.*`) and `SubagentStop`, with
+`FORGE_HOOK_STANDALONE=1`, and leaves out output trimming. Status,
+uninstall, the backup file and the switch from warn to enforce are in
+[install.md](install.md).

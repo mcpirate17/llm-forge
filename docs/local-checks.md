@@ -26,8 +26,7 @@ make local-preview    # advisory plan for uncommitted edits
 | `rust-forge-format` | `native/forge/`, `native/forge-cli/` |
 | `rust-conductor-*`, `native-contract-registry` | `native/conductor-native/` |
 | `rust-slop-*` | `native/slop-core/` |
-| `rust-product-value-format` | `native/product-value/` |
-| `rust-product-value-clippy`, `-tests` | `native/product-value/`, `native/conductor-native/` |
+| `rust-product-value-*` | `native/product-value/` |
 | `python-contracts` | `native/`, `src/`, `pyproject.toml`, `uv.lock`, `candidate_policy.toml` |
 | `rust-dependency-audit` | a crate `Cargo.toml` under `native/` |
 
