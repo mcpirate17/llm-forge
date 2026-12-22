@@ -1,6 +1,5 @@
-//! `forge ledger calibrate` (design step 3, `docs/design/cost_ledger.md`
-//! section 6): the sampling half of the byte-proportional attribution's
-//! error-bound measurement. The design's split (section 3) assumes uniform
+//! `forge ledger calibrate`: the sampling half of the byte-proportional attribution's
+//! error-bound measurement. The split assumes uniform
 //! chars-per-token across block types within a turn; calibration measures
 //! how wrong that is per block type against the real `count_tokens` API --
 //! a network call, so this step is split: a Rust sampler that decides

@@ -1,9 +1,8 @@
 """`ledger_calibrate`: measure the byte-proportional attribution's error bound.
 
-Design step 3 (`docs/design/cost_ledger.md` section 3, item 3, and section 6
-step 3). The rollup splits a turn's billed input tokens across block types by
+The rollup splits a turn's billed input tokens across block types by
 char share, which assumes uniform chars-per-token across block types --
-false at the margin, so the design demands the split ship with a measured
+false at the margin, so the split must ship with a measured
 error bound, never a bare number. This module is the Python half of that
 measurement; `forge ledger calibrate sample` (Rust) is the other half,
 deciding deterministically which turns to measure and emitting only shapes.
@@ -135,7 +134,7 @@ def _block_type_and_chars(block: dict[str, Any]) -> tuple[str, int]:
     text-subblock chars, tool_use = serialized `input` + tool name,
     image = base64 payload chars (0 for URL sources), unknown = serialized
     block chars. Thinking returns 0 chars -- excluded from the input-side
-    split by design section 3."""
+    split, because it is never billed as input on the next turn."""
 
     kind = block.get("type")
     if kind == "text":
@@ -172,8 +171,8 @@ def index_transcript(path: Path) -> tuple[dict[str, int], list[int]]:
 
     One cheap streaming pass keeping only uuids, offsets and marker
     positions, never content -- window payloads are read per target below,
-    so peak memory is one window, not one file (the design's largest
-    session is 100 MB).
+    so peak memory is one window, not one file (the largest
+    session seen is 100 MB).
     """
 
     offsets: dict[str, int] = {}

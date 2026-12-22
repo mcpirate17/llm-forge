@@ -3,8 +3,7 @@
 //! public behavior, including commands that only read, opaque writes, and
 //! path resolution across `cd` and repository boundaries.
 
-#[path = "../src/write_targets.rs"]
-mod write_targets;
+use forge::write_targets;
 
 use std::path::Path;
 use write_targets::{repo_write_targets, write_targets, OPAQUE_WRITE};

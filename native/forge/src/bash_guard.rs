@@ -242,7 +242,7 @@ fn shell_c_payload(args: &[String]) -> Option<&str> {
 
 /// Return a block reason for one command's argv, or `None` to allow. With
 /// `only_irreversible`, only lasting damage counts (see [`irreversible`]).
-pub(crate) fn check_command(argv: &[String], only_irreversible: bool) -> Option<String> {
+pub fn check_command(argv: &[String], only_irreversible: bool) -> Option<String> {
     let argv = unwrap_command(argv);
     if argv.is_empty() {
         return None;

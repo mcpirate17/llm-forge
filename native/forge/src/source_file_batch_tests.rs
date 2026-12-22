@@ -126,7 +126,7 @@ fn content_preparation_and_batch_reports_support_empty_content() {
         patch::prepare_content(&root, empty.path(), empty.sha256(), "new", None).unwrap(),
         patch::prepare_content(&root, second.path(), second.sha256(), "changed", None).unwrap(),
     ];
-    let reports = patch::apply_many(&root, plans, || Ok(())).unwrap();
+    let reports = patch::apply_many_monitored(&root, plans, || Ok(()), || Ok(())).unwrap();
     assert_eq!(reports.len(), 3);
     assert!(reports
         .iter()

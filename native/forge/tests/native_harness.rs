@@ -858,6 +858,17 @@ async fn mcp_legacy_stdio_runs_without_an_interpreter_and_keeps_sessions_externa
     }
     assert_eq!(ids, (3..11).collect());
     client.finish().await;
+    let mut command = std::process::Command::new(support::forge_binary::path());
+    command
+        .args(["harness", "stdio", "--full-schemas", "--socket"])
+        .arg(service.socket());
+    let mut full = Mcp::from_command(command);
+    full.send(modern_request(1, "tools/list", json!({}))).await;
+    assert_eq!(
+        full.receive().await["result"]["tools"],
+        service.request(json!({"method":"catalog"})).await["result"]["tools"]
+    );
+    full.finish().await;
     assert_eq!(
         service.request(json!({"method":"status"})).await["ok"],
         true

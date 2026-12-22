@@ -504,7 +504,8 @@ mod tests {
         // The ledger check resolves LEDGER_ROOT from this process's env; pin
         // it to a scratch dir under the env lock so the test can never probe
         // (or write into) whatever ledger root the machine running it has.
-        let _guard = crate::ledger::test_env::ENV_LOCK.lock().unwrap();
+        static LEDGER_ROOT_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = LEDGER_ROOT_LOCK.lock().unwrap();
         let scratch = ScratchDir::new("json");
         let ambient = std::env::var("LEDGER_ROOT").ok();
         std::env::set_var("LEDGER_ROOT", scratch.path().join("ledger"));

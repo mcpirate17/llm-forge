@@ -458,27 +458,6 @@ pub mod posix_shlex {
     }
 }
 
-/// `PUNCTUATION_CHARS_NARROW` and `tokenize_no_comments` are real,
-/// exercised API -- `current_work_guard.rs` and `local_ai_policy.rs` both
-/// call them -- but this crate has no lib target, so each `tests/*.rs`
-/// binary pulls in only the `src` modules it names via `#[path]`. A test
-/// binary (e.g. `guard_parity`) that includes this file without also
-/// including those two callers sees them as unused from its own,
-/// independently-linted, crate root. Referencing them here keeps that
-/// false positive from becoming a real `-D warnings` failure, matching
-/// `crg_gate::unused_constants_reference`'s established use of the same
-/// pattern in this crate.
-#[allow(dead_code)]
-fn unused_from_some_test_binaries() -> Result<Vec<String>, &'static str> {
-    // Some #[path]-included test binaries exercise only the legacy parser;
-    // keep the native gate's ordered entrypoints visible to their dead-code
-    // analysis without executing them.
-    let root = Path::new("/");
-    let _ = absolute_write_targets("", root);
-    let _ = repo_write_targets_from("", root, root);
-    posix_shlex::tokenize_no_comments("", posix_shlex::PUNCTUATION_CHARS_NARROW)
-}
-
 /// Split a flat token stream into individual commands at shell operators.
 pub fn split_commands(tokens: &[String]) -> Vec<Vec<String>> {
     let mut commands = Vec::new();

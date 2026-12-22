@@ -1,5 +1,5 @@
-//! Shared `session_[A-Za-z0-9]+` id extraction (design step 4 join key,
-//! `docs/design/cost_ledger.md` section 6 step 4): `reader.rs` calls this
+//! Shared `session_[A-Za-z0-9]+` id extraction (the join key
+//! between sessions and landed commits): `reader.rs` calls this
 //! once per text/tool_result block while streaming a transcript;
 //! `landed.rs` calls it once per commit body when scanning `git log`. One
 //! regex, one definition, so the two sides of the join can never drift on

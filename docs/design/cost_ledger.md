@@ -1,6 +1,6 @@
 # Design: the cost ledger
 
-Phase 2 (bet B1) of the [phase index](../roadmap.md#phase-index). Every later cost decision — routing an
+Every cost decision — routing an
 agent to a cheap tier, ratcheting a hook's ms budget, trimming resent context
 — needs one instrument that answers "did that change actually save money."
 This page is that instrument's design: what it measures, how it stores it, how
@@ -28,7 +28,7 @@ as planned; where the build differs, [ledger.md](../ledger.md) and
    by hand-audit.
 4. **Hook ms and tool-output bytes per call.** Per-event `elapsed_ms`
    (`telemetry.rs::record_native` already emits this) and the bytes a tool
-   result carried, to hold Phase 1's "<5ms fixed cost" exit criterion to a
+   result carried, to hold the hook path's "<5ms fixed cost" target to a
    number over time, not a one-time measurement.
 5. **Compaction count per session and tokens lost to it.** A compaction event
    drops resident context and forces a resend; counting it explains part of
@@ -100,8 +100,8 @@ feeding one output model, not two ledgers.
   `session_rollup` to landed PRs via the `Agent:` trailer on merged
   commits, the only durable record per `CLAUDE.md`.
 - **`hook_rollup`**: `hook_name, event, n_calls, p50_ms, p90_ms,
-  total_output_bytes` from the telemetry stream, feeding the Phase 1 exit
-  criterion.
+  total_output_bytes` from the telemetry stream, feeding the hook-time
+  target.
 
 ### Storage
 
@@ -150,11 +150,11 @@ not a measurement, and must say so everywhere it is surfaced.
 
 ## 4. Budget ratchet in the gate
 
-Three numbers ratchet first, cheapest to measure and closest to what Phase 1
-already changed:
+Three numbers ratchet first, cheapest to measure and closest to what the native
+hook path already changed:
 
-1. **Median hook `elapsed_ms` per event**, from `hook_rollup` — holds Phase
-   1's "<5ms fixed cost" claim to a number that can regress.
+1. **Median hook `elapsed_ms` per event**, from `hook_rollup` — holds the
+   "<5ms fixed cost" hook target to a number that can regress.
 2. **Resend bytes per session** (Section 1.3) — the single biggest
    identified waste and the most directly
    actionable (SessionStart/compaction wiring).

@@ -268,7 +268,7 @@ mutation-reap:  ## List engine runs orphaned by a dead engine (MUTATION_REAP_APP
 	$(PYTHON) -m conductor.mutation_testing_support reap \
 		--repo-root "$(CONDUCTOR_HOST_ROOT)" $(if $(MUTATION_REAP_APPLY),--apply,)
 
-# ── Cost ledger budget ratchet (docs/design/cost_ledger.md section 4) ───
+# ── Cost ledger budget ratchet (docs/ledger.md) ───
 # Native budget orchestration shares the ledger audit computation. Reporting
 # names measured statuses directly; only explicit --record changes a baseline.
 # Refresh the optional outcome cache separately with `make ci-history`.

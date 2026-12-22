@@ -1,7 +1,7 @@
-//! Streaming readers for the cost ledger's two input kinds (design section 2):
+//! Streaming readers for the cost ledger's two input kinds:
 //! harness transcript JSONL and hook telemetry JSONL. Both stream with
 //! `BufRead::lines` -- never `read_to_string` -- because transcripts reach
-//! 100 MB (design "Measured this session" table).
+//! 100 MB.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
@@ -49,17 +49,9 @@ pub fn detect_kind(path: &Path) -> Result<InputKind> {
     )
 }
 
-/// Parses one transcript JSONL file into a `TranscriptSummary`, never
-/// panicking on a malformed or truncated line -- it counts the line in
-/// `skipped_lines` instead.
-pub fn read_transcript_file(path: &Path) -> Result<TranscriptSummary> {
-    let bytes = fs::metadata(path)
-        .with_context(|| format!("stat {}", path.display()))?
-        .len();
-    let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
-    let reader = BufReader::new(file);
-
-    let mut summary = TranscriptSummary {
+/// A summary of `path` before any line has been read.
+fn empty_summary(path: &Path, bytes: u64) -> TranscriptSummary {
+    TranscriptSummary {
         path: path.display().to_string(),
         bytes,
         lines: 0,
@@ -78,7 +70,20 @@ pub fn read_transcript_file(path: &Path) -> Result<TranscriptSummary> {
         compaction_markers: Vec::new(),
         harness_session_ids: Vec::new(),
         commit_subject_digests: Vec::new(),
-    };
+    }
+}
+
+/// Parses one transcript JSONL file into a `TranscriptSummary`, never
+/// panicking on a malformed or truncated line -- it counts the line in
+/// `skipped_lines` instead.
+pub fn read_transcript_file(path: &Path) -> Result<TranscriptSummary> {
+    let bytes = fs::metadata(path)
+        .with_context(|| format!("stat {}", path.display()))?
+        .len();
+    let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    let reader = BufReader::new(file);
+
+    let mut summary = empty_summary(path, bytes);
     let mut harness_session_ids: BTreeSet<String> = BTreeSet::new();
     let mut commit_subject_digests: BTreeSet<String> = BTreeSet::new();
     // The first session id any line carries: for a subagent file this is the
@@ -207,7 +212,7 @@ fn accumulate_transcript_line(
     for block in &blocks {
         summary.chars_by_block_type.add(block);
     }
-    // `turn_attribution` (design section 2) is one row per *assistant*
+    // `turn_attribution` is one row per *assistant*
     // usage-bearing message; a `usage` block only ever appears on those,
     // but a malformed line could carry one elsewhere, so check both.
     let is_assistant_turn = message.role.as_deref() == Some("assistant");

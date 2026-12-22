@@ -1,6 +1,6 @@
-//! `forge ledger report` (Phase 3 step 3, item 4): one row per tier over
-//! every `task_dispatch` row under `--ledger-root`, aggregating exactly the
-//! numbers item 5's real run needs to paste into a PR body -- n dispatches,
+//! `forge ledger report`: one row per tier over
+//! every `task_dispatch` row under `--ledger-root`, aggregating the
+//! numbers worth pasting into a PR body -- n dispatches,
 //! share of billed subagent tokens, median billed, `over_cap` count/rate,
 //! `rework_rate`, `ci_red_rate`. Every rate the outcome join (`outcome.rs`)
 //! can leave `null` for (no `ci_history` cache joined) is printed as `null`,
@@ -135,13 +135,7 @@ fn within_window(ts: Option<&str>, today: &str, days: u64) -> bool {
     today_days.saturating_sub(ts_days) <= days as i64
 }
 
-/// Parses a `YYYY-MM-DD` date into days-since-epoch (1970-01-01), Howard
-/// Hinnant's civil-calendar algorithm -- the same one `rollup.rs`'s
-/// `civil_from_days` inverts, duplicated here rather than imported for the
-/// same reason `rollup.rs` gives: `ledger/mod.rs` is compiled standalone via
-/// `#[path]` in `tests/ledger_fixtures.rs`, which cannot see a private
-/// helper in a sibling module either way, so a shared helper would need its
-/// own `pub(crate)` surface for four lines of arithmetic.
+/// Parses a `YYYY-MM-DD` date into days-since-epoch (1970-01-01).
 fn days_since_epoch_str(date: &str) -> Option<i64> {
     let mut parts = date.splitn(3, '-');
     let y: i64 = parts.next()?.parse().ok()?;
@@ -276,8 +270,8 @@ fn median(sorted: &[u64]) -> Option<u64> {
     }
 }
 
-/// Ten columns, kept under 100 characters wide (`docs/routing.md`'s
-/// terminal-table requirement) -- verified at 94 chars for a representative
+/// Ten columns, kept under 100 characters wide so the table fits a
+/// terminal -- verified at 94 chars for a representative
 /// row in `report.rs`'s tests.
 fn print_table(report: &[TierReportRow]) {
     println!(

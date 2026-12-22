@@ -493,10 +493,6 @@ pub fn event_record(payload: &Value, timestamp: &str, pid: u32) -> String {
 }
 
 /// The record `event()` encodes for a live call: real clock, own pid.
-/// Dead in `#[path]`-included test binaries that pull `context_telemetry.rs`
-/// in for the record builders alone (e.g. `post_tool_zero_start_parity.rs`) --
-/// the same pattern `instant.rs`'s `isoformat_millis_utc` established.
-#[allow(dead_code)]
 pub fn event_line(payload: &Value) -> Vec<u8> {
     let stamp = instant::isoformat_millis_utc(instant::now());
     let mut encoded = event_record(payload, &stamp, std::process::id());
@@ -515,10 +511,6 @@ fn py_str(value: &Value) -> String {
 }
 
 /// `_injected_context_text`: the text the byte count measures.
-/// Dead in `#[path]`-included test binaries that pull `context_telemetry.rs`
-/// in for the record builders alone (e.g. `post_tool_zero_start_parity.rs`) --
-/// the same pattern `instant.rs`'s `isoformat_millis_utc` established.
-#[allow(dead_code)]
 fn injected_context_text(hook_json: &Value) -> String {
     let Some(specific) = hook_json.get("hookSpecificOutput") else {
         return String::new();
@@ -603,10 +595,6 @@ pub fn hook_context_record(
 }
 
 /// `hook_context_record` for a live call: real clock, own pid.
-/// Dead in `#[path]`-included test binaries that pull `context_telemetry.rs`
-/// in for the record builders alone (e.g. `post_tool_zero_start_parity.rs`) --
-/// the same pattern `instant.rs`'s `isoformat_millis_utc` established.
-#[allow(dead_code)]
 pub fn hook_context_line(
     hook: &str,
     hook_json: &Value,
@@ -646,10 +634,6 @@ pub fn record_encoded(path: &Path, encoded: &[u8]) {
 /// One whole hook invocation's write: `record(telemetry.event(payload), path)`
 /// exactly as the Python adapter composes them. Errors are impossible by
 /// construction (`record_encoded` degrades to stderr).
-/// Dead in `#[path]`-included test binaries that pull `context_telemetry.rs`
-/// in for the record builders alone (e.g. `post_tool_zero_start_parity.rs`) --
-/// the same pattern `instant.rs`'s `isoformat_millis_utc` established.
-#[allow(dead_code)]
 pub fn record_event(payload: &Value) {
     match telemetry_path() {
         Ok(path) => record_encoded(&path, &event_line(payload)),
@@ -659,10 +643,6 @@ pub fn record_event(payload: &Value) {
 
 /// `adapters._telemetry`'s hook-context variant: record only when the hook
 /// injected something (`output_bytes > 0`), never raising on a broken sink.
-/// Dead in `#[path]`-included test binaries that pull `context_telemetry.rs`
-/// in for the record builders alone (e.g. `post_tool_zero_start_parity.rs`) --
-/// the same pattern `instant.rs`'s `isoformat_millis_utc` established.
-#[allow(dead_code)]
 pub fn record_hook_context(hook: &str, hook_json: &Value, session_id: &str) {
     if injected_context_text(hook_json).is_empty() {
         return;

@@ -129,12 +129,6 @@ pub fn coverage(event: &str, tool_matcher: &str) -> Coverage {
     }
 }
 
-/// The alternation of tool matchers that still need Python for `event`, or
-/// `None` when the event is fully native or has no narrowed residual matcher.
-pub fn residual_python_matcher(_event: &str) -> Option<String> {
-    None
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,16 +146,6 @@ mod tests {
         let expected: HashSet<&str> = BASH_PRETOOLUSE_HOOK_NAMES.into_iter().collect();
         let got: HashSet<&str> = native.into_iter().collect();
         assert_eq!(got, expected);
-    }
-
-    #[test]
-    fn residual_python_matcher_is_none_for_native_pretooluse() {
-        assert_eq!(residual_python_matcher("PreToolUse"), None);
-    }
-
-    #[test]
-    fn residual_python_matcher_is_none_once_coverage_is_full() {
-        assert_eq!(residual_python_matcher("PostToolUse"), None);
     }
 
     #[test]
@@ -382,16 +366,8 @@ pub enum EventOutcome {
     TakenOver,
     /// Already taken over by an earlier run; nothing changed this time.
     AlreadyTakenOver,
-    /// Coverage is `Partial` and there is no narrower matcher to give
-    /// Python (`residual_python_matcher` returned `None`); the entry stays
-    /// exactly as it was.
+    /// Coverage is `Partial`; the Python entry stays exactly as it was.
     Kept { missing: Vec<&'static str> },
-    /// Coverage is `Partial` but `residual_python_matcher` named a narrower
-    /// matcher than the entry's own: its `matcher` field was rewritten to
-    /// that (the original recorded verbatim, first time this ran).
-    Narrowed { matcher: String },
-    /// Already narrowed by an earlier run; nothing changed this time.
-    AlreadyNarrowed { matcher: String },
     /// No Python dispatcher entry exists for this event; nothing to do.
     NoPythonEntry,
 }
@@ -441,29 +417,7 @@ pub fn apply(
         };
         match coverage(event, &matcher) {
             Coverage::Partial { missing } => {
-                let Some(residual) = residual_python_matcher(event) else {
-                    outcomes.push((event.to_string(), EventOutcome::Kept { missing }));
-                    continue;
-                };
-                if matcher == residual {
-                    outcomes.push((
-                        event.to_string(),
-                        EventOutcome::AlreadyNarrowed { matcher: residual },
-                    ));
-                    continue;
-                }
-                let already_recorded = record.contains_key(event);
-                if !already_recorded {
-                    record.insert(event.to_string(), list[index].clone());
-                }
-                list[index]
-                    .as_object_mut()
-                    .with_context(|| format!("hooks.{event}[{index}] must be a JSON object"))?
-                    .insert("matcher".to_string(), Value::String(residual.clone()));
-                outcomes.push((
-                    event.to_string(),
-                    EventOutcome::Narrowed { matcher: residual },
-                ));
+                outcomes.push((event.to_string(), EventOutcome::Kept { missing }));
                 continue;
             }
             Coverage::Full { .. } => {}
@@ -535,7 +489,7 @@ pub fn restore(settings: &mut Value, host: &Path) -> Result<Vec<String>> {
                 list.push(entry.clone());
                 restored.push(event.clone());
             }
-            // Narrowed case: the entry is still present (same command) but
+            // Narrowed by an earlier forge release: the entry is still present, but
             // its matcher was rewritten; replace it with the recorded
             // original in place rather than duplicating the row.
             Some((index, current_matcher)) => {

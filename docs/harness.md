@@ -27,7 +27,7 @@ After a lost spawn response, reuse the same `id` and identical arguments: a live
 
 ### MCP clients
 
-Run the absolute `forge` binary as `harness stdio --socket SOCKET --source-root /absolute/project` (`--source-root` requires a matching live service). `forge mcp bind --socket SOCKET [--apply]` writes the `.mcp.json` entry; `check`, `unbind` and `rollback` verify, remove and restore it ([install](install.md)). The adapter speaks newline-delimited JSON-RPC (MCP 2026-07-28 and legacy `initialize`), allows 16 in-flight calls and returns tool failures with `isError:true`. Closing the adapter leaves terminals running; use `terminal_close`.
+Run the absolute `forge` binary as `harness stdio --socket SOCKET --source-root /absolute/project` (`--source-root` requires a matching live service). `forge mcp bind --socket SOCKET [--apply]` writes the `.mcp.json` entry; `check`, `unbind` and `rollback` verify, remove and restore it ([install](install.md)). The adapter speaks newline-delimited JSON-RPC (MCP 2026-07-28 and legacy `initialize`), allows 16 in-flight calls and returns tool failures with `isError:true`. `tools/list` names every tool in the catalog but leaves out bounds a model does not need (non-empty strings, string limits of 4,096 characters or more, the largest 64-bit integer), which makes the listing roughly 6–10% shorter; `outbound_` tools are listed unchanged. Calls are still checked against the exact catalog, and a length or range error names the bound that was not listed. Add `--full-schemas` to list the catalog unchanged; `forge mcp` then treats the entry as customized. Closing the adapter leaves terminals running; use `terminal_close`.
 
 ## Optional outbound MCP tool
 

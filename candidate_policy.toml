@@ -963,9 +963,9 @@ required_profiles = ["full"]
 # command and dropping the CPU and address-space budget entirely. That is why
 # `prlimit`, `git` and `uv` are declared here even though no `[checks.*]` names them.
 #
-# `expected_version` is the pinned version. A local
-# version that differs is REPORTED, not refused: version skew is worth knowing, a
-# missing tool is what actually breaks the run.
+# `expected_version` is the pinned version. For every tool required by the
+# selected profile, a missing tool or a version line that does not contain it
+# fails the tool preflight and the gate refuses with exit 2.
 # ---------------------------------------------------------------------------
 
 [tools.ruff]

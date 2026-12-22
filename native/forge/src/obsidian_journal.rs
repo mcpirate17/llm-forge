@@ -249,7 +249,7 @@ fn publish(vault: &Path, day: &str, body: &str, identity: &str) -> Result<()> {
 }
 
 fn replace_day(vault: &Path, day: &str, existing: &str, addition: &str) -> Result<()> {
-    let temporary = vault.join(forge::resource_id("journal-pending")?);
+    let temporary = vault.join(crate::resource_id("journal-pending")?);
     let mut file = OpenOptions::new()
         .write(true)
         .create_new(true)

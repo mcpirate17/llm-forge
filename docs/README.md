@@ -22,7 +22,7 @@ run `--help`.
 | [design/cost_ledger.md](design/cost_ledger.md) | Read the design the ledger and routing code cite by section number |
 | [policies.md](policies.md) | Adopt the optional rules a host project can enforce with these tools |
 | [performance.md](performance.md) | See what llm-forge measurably saves and how each figure was measured |
-| [roadmap.md](roadmap.md) | See the open work, what will not be built, and the key to "Phase N step M" in source comments |
+| [roadmap.md](roadmap.md) | See the open work and what will not be built |
 
 Rules for adding to this folder are in [`AGENTS.md`](../AGENTS.md), "Documentation and
 research files". `make docs-check` enforces them: a new page needs a line in the table

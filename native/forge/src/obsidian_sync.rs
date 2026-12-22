@@ -292,7 +292,7 @@ pub fn run_journal(host: &Path) -> anyhow::Result<u8> {
         bytes.len() <= 1024 * 1024,
         "session journal payload exceeds 1 MiB"
     );
-    let payload = forge::tool_schema::parse_document(std::str::from_utf8(&bytes)?)?;
+    let payload = crate::tool_schema::parse_document(std::str::from_utf8(&bytes)?)?;
     journal::run(&host.canonicalize()?, &payload)?;
     Ok(0)
 }

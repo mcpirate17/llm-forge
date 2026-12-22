@@ -26,6 +26,9 @@ tasks/audit/
 conductor/active_state.json
 conductor/avo_runtime_state.json
 
+# Rebuilt with `make ci-history`
+ledger/ci_history/
+
 # Reports the gate and `forge sweep` (.forge/sweep.toml) write in this checkout
 research/reports/
 .forge/reports/

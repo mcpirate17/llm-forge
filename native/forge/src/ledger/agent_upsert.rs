@@ -1,4 +1,4 @@
-//! `forge ledger rollup-agent` (Phase 3 step 3, item 1): the narrow
+//! `forge ledger rollup-agent`: the narrow
 //! `SubagentStop`-triggered upsert of one `task_dispatch` row, from just
 //! that one subagent's own transcript -- never the full `forge ledger
 //! rollup` pipeline, which would key its dispatch-side row off the
@@ -20,6 +20,7 @@
 //! sweep for the same dispatch therefore supersedes this live row instead of
 //! sitting beside it as a second one; the two identities never diverge.
 
+use super::rollup::ts_range;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
@@ -78,15 +79,9 @@ pub struct AgentRouteResolution {
     pub would_assign_model: bool,
 }
 
-/// `resolve` is injected by the caller (`main.rs`) rather than called here
-/// directly: `forge route`'s `Policy`/`AgentInput`/`Verdict` live in the
-/// top-level `route` module, which this file cannot `use crate::route::..`
-/// from -- `ledger/mod.rs` is compiled standalone via `#[path]` in the
-/// `tests/ledger_*.rs` integration binaries, none of which have a `route`
-/// module at their crate root. Injecting the resolution keeps this file
-/// buildable in both contexts while still letting the real binary compute
-/// it from the embedded routing policy, same as `dispatch.rs`/
-/// `cap_enforce.rs` do for the live `PreToolUse` seam.
+/// `resolve` is injected by the caller (`main.rs`), which computes it from the
+/// embedded routing policy the same way `dispatch.rs`/`cap_enforce.rs` do for
+/// the live `PreToolUse` seam, so this file needs no `route` types.
 pub fn run(
     args: AgentUpsertArgs,
     resolve: impl Fn(Option<&str>) -> AgentRouteResolution,
@@ -193,22 +188,6 @@ fn resolve_mode() -> &'static str {
         Some("warn") => "warn",
         _ => "enforce",
     }
-}
-
-fn ts_range(summary: &super::schema::TranscriptSummary) -> (Option<String>, Option<String>) {
-    let mut first: Option<&str> = None;
-    let mut last: Option<&str> = None;
-    for turn in &summary.turns {
-        if let Some(ts) = turn.timestamp.as_deref() {
-            if first.is_none_or(|f| ts < f) {
-                first = Some(ts);
-            }
-            if last.is_none_or(|l| ts > l) {
-                last = Some(ts);
-            }
-        }
-    }
-    (first.map(str::to_string), last.map(str::to_string))
 }
 
 #[cfg(test)]

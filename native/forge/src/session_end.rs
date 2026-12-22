@@ -1,4 +1,4 @@
-//! Native `SessionEnd`: continuous ledger population (design step 6).
+//! Native `SessionEnd`: continuous ledger population.
 //!
 //! When a session ends, its transcript is complete and will never change --
 //! the ideal moment to roll it up into the ledger. This module runs

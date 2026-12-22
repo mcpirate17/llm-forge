@@ -1,6 +1,5 @@
-//! `forge route`: the routing-policy decision for one `Agent` dispatch
-//! (`docs/design/cost_ledger.md` section 5, `docs/roadmap.md` Phase 3 step
-//! 2). Pure function over `ledger/routing_policy.toml` (embedded at build
+//! `forge route`: the routing-policy decision for one `Agent` dispatch.
+//! Pure function over `ledger/routing_policy.toml` (embedded at build
 //! time via `include_str!`, overridable with `--policy PATH` for tests) plus
 //! the dispatch's own `subagent_type`/`model`/`description` -- no I/O, no
 //! clock, so `dispatch.rs`'s `PreToolUse` seam can call it inline.
@@ -375,45 +374,13 @@ fn updated_input_with_model(payload: &Value, model: &str) -> Value {
 /// same status as `handlers::BashWriteTargets`'s `"bash_write_targets"`.
 pub const AGENT_ROUTE_HOOK_NAME: &str = "forge_route_agent";
 
-/// Computes this hook's own, unmerged contribution to an `Agent`
-/// `PreToolUse` call: a `crate::merge::HookOutcome` ready to fold in
-/// alongside `crg_refresh_report_pre`'s via `crate::merge::merge`.
-/// `FORGE_ROUTE_DISABLE=1` skips routing entirely (bare allow, no
-/// `additionalContext`, no `updatedInput`). A malformed embedded policy
-/// becomes a `fail_closed` error outcome -- `merge` turns that into a deny,
-/// matching `route`'s own CLI exit code 2 in spirit (fail loud, never a
-/// silent allow).
-pub fn hook_outcome_for_agent(payload: &Value) -> crate::merge::HookOutcome {
-    use crate::merge::HookOutcome;
-
-    if std::env::var("FORGE_ROUTE_DISABLE").as_deref() == Ok("1") {
-        return HookOutcome {
-            name: AGENT_ROUTE_HOOK_NAME.to_string(),
-            output: json!({
-                "hookSpecificOutput": {
-                    "hookEventName": "PreToolUse",
-                    "permissionDecision": "allow",
-                }
-            }),
-            error: None,
-            fail_closed: false,
-        };
-    }
-
-    let policy = match Policy::embedded() {
-        Ok(policy) => policy,
-        Err(err) => {
-            return HookOutcome {
-                name: AGENT_ROUTE_HOOK_NAME.to_string(),
-                output: Value::Null,
-                error: Some(format!("{err:#}")),
-                fail_closed: true,
-            };
-        }
-    };
-
-    let input = AgentInput::from_payload(payload);
-    let decision = route(&policy, &input);
+/// The `hookSpecificOutput` for one routing decision: in warn mode a deny
+/// or re-route is only reported, in enforce mode it is applied.
+fn pretooluse_output(
+    payload: &Value,
+    input: &AgentInput,
+    decision: &Decision,
+) -> serde_json::Map<String, Value> {
     let context_line = format!(
         "forge route: {} -> {} (policy {})",
         decision.class,
@@ -480,6 +447,49 @@ pub fn hook_outcome_for_agent(payload: &Value) -> crate::merge::HookOutcome {
             }
         }
     }
+    specific
+}
+
+/// Computes this hook's own, unmerged contribution to an `Agent`
+/// `PreToolUse` call: a `crate::merge::HookOutcome` ready to fold in
+/// alongside `crg_refresh_report_pre`'s via `crate::merge::merge`.
+/// `FORGE_ROUTE_DISABLE=1` skips routing entirely (bare allow, no
+/// `additionalContext`, no `updatedInput`). A malformed embedded policy
+/// becomes a `fail_closed` error outcome -- `merge` turns that into a deny,
+/// matching `route`'s own CLI exit code 2 in spirit (fail loud, never a
+/// silent allow).
+pub fn hook_outcome_for_agent(payload: &Value) -> crate::merge::HookOutcome {
+    use crate::merge::HookOutcome;
+
+    if std::env::var("FORGE_ROUTE_DISABLE").as_deref() == Ok("1") {
+        return HookOutcome {
+            name: AGENT_ROUTE_HOOK_NAME.to_string(),
+            output: json!({
+                "hookSpecificOutput": {
+                    "hookEventName": "PreToolUse",
+                    "permissionDecision": "allow",
+                }
+            }),
+            error: None,
+            fail_closed: false,
+        };
+    }
+
+    let policy = match Policy::embedded() {
+        Ok(policy) => policy,
+        Err(err) => {
+            return HookOutcome {
+                name: AGENT_ROUTE_HOOK_NAME.to_string(),
+                output: Value::Null,
+                error: Some(format!("{err:#}")),
+                fail_closed: true,
+            };
+        }
+    };
+
+    let input = AgentInput::from_payload(payload);
+    let decision = route(&policy, &input);
+    let specific = pretooluse_output(payload, &input, &decision);
 
     HookOutcome {
         name: AGENT_ROUTE_HOOK_NAME.to_string(),

@@ -1,5 +1,5 @@
-//! Host-root resolution shared by native hooks. The historical module name is
-//! retained for path-included native tests; no interpreter resolution remains.
+//! Host-root resolution shared by native hooks. The module name is historical;
+//! no interpreter resolution remains.
 use std::env;
 use std::path::PathBuf;
 

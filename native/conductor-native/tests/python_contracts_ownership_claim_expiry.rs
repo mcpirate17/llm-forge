@@ -1,61 +1,19 @@
 #![cfg(feature = "python-compat-tests")]
 //! Rust-owned contracts for claim estimates, idle lapse, and legacy stores.
 
+#[path = "python_contracts/git_isolation_support.rs"]
+mod git_isolation_support;
 #[path = "python_contracts/support.rs"]
 #[allow(dead_code)]
 mod support;
 
+use git_isolation_support::{git, isolated_case};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyModule};
 use serde_json::Value;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use support::{assert_error, module, path, text, Case};
-
-fn isolated_case() -> Case {
-    let mut case = Case::new();
-    for name in [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_COMMON_DIR",
-        "GIT_INDEX_FILE",
-        "GIT_OBJECT_DIRECTORY",
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-        "GIT_NAMESPACE",
-        "GIT_CEILING_DIRECTORIES",
-        "GIT_CONFIG_COUNT",
-        "GIT_CONFIG_PARAMETERS",
-    ] {
-        case.remove_env(name);
-    }
-    case.set_env("GIT_CONFIG_NOSYSTEM", "1");
-    case.set_env("GIT_CONFIG_GLOBAL", "/dev/null");
-    case.set_env("GIT_CONFIG_SYSTEM", "/dev/null");
-    case
-}
-
-fn git(cwd: &Path, args: &[&str]) {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(cwd)
-        .env_remove("GIT_DIR")
-        .env_remove("GIT_WORK_TREE")
-        .env_remove("GIT_COMMON_DIR")
-        .env_remove("GIT_INDEX_FILE")
-        .env_remove("GIT_OBJECT_DIRECTORY")
-        .env_remove("GIT_ALTERNATE_OBJECT_DIRECTORIES")
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("GIT_CONFIG_GLOBAL", "/dev/null")
-        .env("GIT_CONFIG_SYSTEM", "/dev/null")
-        .output()
-        .expect("run fixture Git command");
-    assert!(
-        output.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
 
 fn repository(case: &Case) -> PathBuf {
     let repo = case.mkdir("repo");

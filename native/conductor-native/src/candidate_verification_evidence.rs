@@ -1,11 +1,12 @@
 //! Fail-closed mutation-evidence row decisions and value-admission planning.
 
 use super::finding;
+use super::selection::strings;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use unicode_general_category::{get_general_category, GeneralCategory};
 
-const MISSING_HELP: &str = "A changed test requires a current registered PASS receipt before it can land. The only permitted route is an automatic engine -- `make mutation-generate MUTATION_GENERATE_ARGS='--only SRC'` then `make mutation-engine-run MUTATION_CAMPAIGN=...`. Hand-authored mutants, manifests, patches and receipts are forbidden, and the tooling that produced them has been removed.";
+const MISSING_HELP: &str = "A changed test requires a current registered PASS receipt before it can land. The only permitted route is an automatic engine -- `forge mutation write <python|rust|cpp> --only SRC` then `forge mutation run CAMPAIGN --allow-mutations`. Hand-authored mutants, manifests, patches and receipts are forbidden, and the tooling that produced them has been removed.";
 const VALUE_HELP: &str = "Mutation waivers exempt only legacy receipt debt; new test definitions still need a value-classified PASS receipt.";
 const ADMISSION_HELP: &str = "Bind the new test to a critical/high active-source contract, record batch-level per-test attribution, and retain it as CORE or explicitly justified INTENTIONAL_REDUNDANCY.";
 
@@ -232,16 +233,6 @@ pub(super) fn admission_plan(request: &Value) -> Result<Value, String> {
         steps.push(json!({"task": {"path": path, "nodeids": nodeids, "receipt": receipt, "evidence": row}}));
     }
     Ok(json!({"prefix_findings": prefix, "steps": steps}))
-}
-
-fn strings(value: &Value) -> Vec<String> {
-    value
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .map(str::to_owned)
-        .collect()
 }
 
 pub(super) fn admission_findings(request: &Value) -> Result<Value, String> {

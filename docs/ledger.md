@@ -514,7 +514,8 @@ Field derivation in `apply()`:
 
 ### Legacy explicit `ci_history` fetcher
 
-`native/forge` never writes this file. `conductor.ci_history_fetch`
+`native/forge` never writes this file, and git ignores it: it is a local
+cache. `conductor.ci_history_fetch`
 (Python glue over `gh` and local `git`) is the writer, and
 `make ci-history` is the entry point:
 

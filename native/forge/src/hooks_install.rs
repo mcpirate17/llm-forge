@@ -1,6 +1,5 @@
 //! `forge hooks install|uninstall|status`: manage forge's own entries in a
-//! host project's `.claude/settings.json` (`docs/roadmap.md` Phase 4, its
-//! first Rust piece). The hand edit this replaces: add a PreToolUse `.*`
+//! host project's `.claude/settings.json`. The hand edit this replaces: add a PreToolUse `.*`
 //! entry and a SubagentStop entry pointing at the forge binary, keep a
 //! backup at `.claude/settings.pre-forge.bak.json`. Hand edits do not
 //! survive a second host, a mode flip, or a binary path change; this module
@@ -323,12 +322,6 @@ pub(crate) fn install(args: &InstallArgs) -> Result<u8> {
                 }
                 takeover::EventOutcome::Kept { missing } => {
                     format!("kept python: {event} (missing: {})", missing.join(", "))
-                }
-                takeover::EventOutcome::Narrowed { matcher } => {
-                    format!("narrowed python: {event} .* -> {matcher}")
-                }
-                takeover::EventOutcome::AlreadyNarrowed { matcher } => {
-                    format!("already narrowed: {event} (python: {matcher})")
                 }
                 takeover::EventOutcome::NoPythonEntry => {
                     format!("no python entry: {event}")

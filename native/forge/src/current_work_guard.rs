@@ -123,7 +123,7 @@ fn tool_input(payload: &Value) -> Result<&Value, &'static str> {
 
 /// Normalize before dispatch so access, claim, budget and graph handlers all
 /// inspect the same object. The usual canonical input needs no copy.
-pub(crate) fn normalize_tool_input(payload: &mut Value) -> Result<(), &'static str> {
+pub fn normalize_tool_input(payload: &mut Value) -> Result<(), &'static str> {
     if let Some(key) = input_key(payload)? {
         if key != "tool_input" {
             payload["tool_input"] = payload[key].clone();

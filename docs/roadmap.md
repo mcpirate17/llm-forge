@@ -6,27 +6,9 @@ lean agent-to-agent messaging, non-LLM tools for code quality and security, audi
 that requirements are met and the code performs well, mutation testing, fewer input
 and output tokens, and pre- and post-tool hooks.
 
-This page names the open work toward that aim, keeps the key to the "Phase N step M"
-citations in source comments (the phases behind `forge ledger`, `forge route` and
-`forge hooks install`), and lists what not to build. Known defects go in the GitHub
+This page names the open work toward that aim and lists what not to build. Known defects go in the GitHub
 issue tracker (`gh issue list`), not here. Measured results are in
 [performance](performance.md).
-
-## Phase index
-
-Source comments and design pages cite the original plan as "Phase N step M". This
-index says what each name means. It is a key to those citations, not a progress report.
-
-| Phase | Aim | Steps |
-| --- | --- | --- |
-| 0 | Quick wins | Telemetry rotation (#15), `forge` binary skeleton (#14), doctor check of the settings that dominate agent cost (#24), CI caching (#23), bounded tool output (#19), configurable notes root (#21) |
-| 1 | Hook path in Rust; exit: under 5 ms fixed cost per tool call | 2: Bash guard (#20). 3: Bash impact (#22). 4–5: all Bash PreToolUse hooks native (#28). 6: PostToolUse output bounding (#31). 7: workspace hygiene (#32). 8: mutation campaign plan (#33). 9: PostToolUse native for non-edit tools (#36). 10: candidate review checks |
-| 2 | Cost ledger | 1: `forge ledger read` (#35). 2: `rollup` (#37). 3: `calibrate` (#42). 4: agent rollup joined to landed pull requests (#38). 5: `forge ledger audit` and the `cost-budget-audit` gate phase (#39). 6: CLI plumbing and [the ledger page](ledger.md) (#43) |
-| 3 | Model routing at the dispatch seam | 1: routing evidence in the ledger. 2: routing policy, `ledger/routing_policy.toml` and `forge route`. 2b: hook install in the host repository (#56). 3: dispatch accounting; item 1: `SubagentStop` finalizes each dispatch row (`forge ledger rollup-agent`), item 2: live token-cap enforcement, item 3: outcome join to landed commits, item 4: `forge ledger report` per tier, item 5: a real run reported with it. 4: `cap_breach_rate` and `cheap_tier_rework_rate` gate metrics (#54). See [routing](routing.md) |
-| 4 | Stable install into the host project | `forge hooks install`, warn-mode hook install, moving host-side hooks here |
-| 5 | Method for porting Python to Rust | Usage ledger decides order; CLI passthrough instead of pyo3; golden fixtures; stop when remaining Python wall time is under 5% of gate time |
-| 6 | Incremental verification | Gate time proportional to the diff, not the repository |
-| 7 | Sandbox runner | Write scope bound to the session's claims, replacing command-string checks |
 
 ## Do not build
 

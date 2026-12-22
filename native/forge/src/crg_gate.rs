@@ -5,6 +5,7 @@
 
 use crate::identity;
 use crate::ownership;
+use crate::read_budget::default_gate_state_dir;
 use crate::write_targets::{absolute_write_targets, normalize_lexically, OPAQUE_WRITE};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -18,7 +19,7 @@ pub const REMEDY: &str = "Create a narrow governance claim first: \
 forge claim create --justification '<why>' <paths> \
 (CRG_GATE_ENFORCE_WORKTREES=0 disables worktree enforcement fleet-wide).";
 
-pub use forge::repository::checkout_of;
+pub use crate::repository::checkout_of;
 
 /// `session_checkout`: the checkout the session works in, else `repo_root`.
 /// `repo_common_dir` is `repo_root`'s own common dir (Python's module-level
@@ -59,7 +60,7 @@ fn tool_input(payload: &Value) -> &Value {
 /// The shell tool's own directory takes priority over the session directory.
 /// A relative workdir is interpreted from the session cwd, as a tool runner
 /// would; this path never changes the protected checkout.
-pub(crate) fn command_cwd(payload: &Value, repo_root: &Path) -> PathBuf {
+pub fn command_cwd(payload: &Value, repo_root: &Path) -> PathBuf {
     let session = payload
         .get("cwd")
         .and_then(Value::as_str)
@@ -133,38 +134,8 @@ fn bash_command(payload: &Value) -> String {
         .to_string()
 }
 
-fn state_dir() -> PathBuf {
-    if let Ok(raw) = std::env::var("CRG_GATE_STATE_DIR") {
-        let trimmed = raw.trim();
-        if !trimmed.is_empty() {
-            return PathBuf::from(trimmed);
-        }
-    }
-    if let Ok(xdg) = std::env::var("XDG_STATE_HOME") {
-        let trimmed = xdg.trim();
-        if !trimmed.is_empty() {
-            return PathBuf::from(trimmed).join("llm-forge").join("crg-gate");
-        }
-    }
-    if let Ok(home) = std::env::var("HOME") {
-        let trimmed = home.trim();
-        if !trimmed.is_empty() {
-            return PathBuf::from(trimmed)
-                .join(".local")
-                .join("state")
-                .join("llm-forge")
-                .join("crg-gate");
-        }
-    }
-    #[cfg(unix)]
-    let leaf = format!("llm-forge-crg-gate-{}", unsafe { libc::geteuid() });
-    #[cfg(not(unix))]
-    let leaf = "llm-forge-crg-gate".to_string();
-    std::env::temp_dir().join(leaf)
-}
-
 fn ensure_state_dir() -> std::io::Result<PathBuf> {
-    let dir = state_dir();
+    let dir = default_gate_state_dir();
     #[cfg(unix)]
     {
         use std::os::unix::fs::{DirBuilderExt, MetadataExt};
@@ -286,7 +257,7 @@ pub fn first_notice(payload: &Value, notice: &str) -> bool {
 
 /// Record a graph tool call before it queries the graph. `mark` has no
 /// decision of its own; I/O errors become visible hook errors at dispatch.
-pub(crate) fn is_graph_tool_name(name: &str) -> bool {
+pub fn is_graph_tool_name(name: &str) -> bool {
     matches!(
         name,
         "mcp__forge__code_inspect" | "mcp__forge__code_fold" | "mcp__forge__code_search"
@@ -394,6 +365,32 @@ fn record_exposure(
     }
 }
 
+/// Why no claim lets `owner` write `target`: another lane holds it, the
+/// owner's own claim lapsed, or there is none.
+fn claim_refusal(owner: &str, target: &str, holders: &[String], lapsed: &[String]) -> String {
+    if !holders.is_empty() {
+        return format!(
+            "path {} is held by {}; owner={} has no live claim on it — \
+             coordinate via A2A or wait for expiry",
+            python_repr(target),
+            holders.join("; "),
+            python_repr(owner),
+        );
+    }
+    if !lapsed.is_empty() {
+        return format!(
+            "your claim on {} is no longer live: {} — re-claim the path before writing",
+            python_repr(target),
+            lapsed.join("; ")
+        );
+    }
+    format!(
+        "no live exact claim for owner={} path={}",
+        python_repr(owner),
+        python_repr(target)
+    )
+}
+
 /// `_claim_allows`: whether `owner` may write `target`, and a detail message
 /// (the reason when denied; the store digest -- unused by `verify_bash`'s
 /// caller -- when allowed).
@@ -471,36 +468,7 @@ fn claim_allows(
             claim.claim_id
         ));
     }
-    if !holders.is_empty() {
-        return (
-            false,
-            format!(
-                "path {} is held by {}; owner={} has no live claim on it — \
-                 coordinate via A2A or wait for expiry",
-                python_repr(target),
-                holders.join("; "),
-                python_repr(owner),
-            ),
-        );
-    }
-    if !lapsed.is_empty() {
-        return (
-            false,
-            format!(
-                "your claim on {} is no longer live: {} — re-claim the path before writing",
-                python_repr(target),
-                lapsed.join("; ")
-            ),
-        );
-    }
-    (
-        false,
-        format!(
-            "no live exact claim for owner={} path={}",
-            python_repr(owner),
-            python_repr(target)
-        ),
-    )
+    (false, claim_refusal(owner, target, &holders, &lapsed))
 }
 
 fn bash_target_views(
@@ -528,7 +496,7 @@ fn bash_target_views(
             let classified = if let Ok(relative) = absolute.strip_prefix(repo_root) {
                 Some((relative.to_string_lossy().into_owned(), None))
             } else if let Some((checkout, common)) =
-                forge::repository::checkout_of_checked(&absolute)?
+                crate::repository::checkout_of_checked(&absolute)?
             {
                 if Some(common.as_path()) == repo_common_dir {
                     absolute
@@ -596,7 +564,7 @@ pub fn verify_bash(
             None,
         );
     }
-    let dir = state_dir();
+    let dir = default_gate_state_dir();
     let key = state_key(payload).unwrap_or_default();
     if !state_path(&dir, &key, "graph-used").is_file() {
         return crate::current_work_guard::hook_response(
@@ -663,7 +631,7 @@ pub(crate) fn classify_targets(
             local.push(relative.to_string_lossy().into_owned());
             continue;
         }
-        let Some((root, common)) = forge::repository::checkout_of_checked(&target)? else {
+        let Some((root, common)) = crate::repository::checkout_of_checked(&target)? else {
             continue;
         };
         if Some(common.as_path()) == repo_common_dir {
@@ -762,13 +730,6 @@ pub(crate) mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::Mutex;
 
-    /// `pub(crate)` (module and lock both) so that any other `#[path]`-included
-    /// test binary that pulls this file in (e.g.
-    /// `tests/bash_pretooluse_hooks_parity.rs`) and *also* mutates
-    /// `CRG_GATE_STATE_DIR` from its own top-level test can serialize against
-    /// this same lock instead of racing it with an unrelated `Mutex` of its
-    /// own -- two different `Mutex` instances guarding the same env var
-    /// provide no mutual exclusion at all.
     pub(crate) static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     struct ScratchRepo {

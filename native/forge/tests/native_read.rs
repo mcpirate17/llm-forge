@@ -1,8 +1,7 @@
 //! Native Read and generic PreToolUse contracts with an empty executable search
 //! path and invalid interpreter overrides. Old selectors cannot bypass guards.
 
-#[path = "../src/pre_read.rs"]
-mod pre_read;
+use forge::pre_read;
 
 #[path = "support/forge_binary.rs"]
 mod forge_binary;

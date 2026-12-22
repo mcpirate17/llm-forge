@@ -660,6 +660,33 @@ fn rule_b_default_hook_dirs_cover_repo_and_standalone_layouts() {
     });
 }
 
+#[test]
+fn rule_b_default_hook_dirs_skip_leftover_folders_without_files() {
+    let case = Case::new();
+    Python::attach(|py| {
+        let api = module(py, "conductor.tooling_boundary");
+        let package = tree(
+            &case,
+            &[
+                ("conductor/x.py", ""),
+                (".claude/hooks/__pycache__/pre.cpython-312.pyc", "cached"),
+                (".agent_hooks/project/env.sh", ""),
+            ],
+        );
+        fs::create_dir_all(case.root().join("tooling/hooks/claude")).unwrap();
+        let dirs = api
+            .getattr("default_hook_dirs")
+            .unwrap()
+            .call1((path(py, &package),))
+            .unwrap();
+        assert_eq!(dirs.len().unwrap(), 1);
+        assert_eq!(
+            text(&dirs.get_item(0).unwrap()),
+            case.root().join(".agent_hooks").to_string_lossy()
+        );
+    });
+}
+
 fn rule_c_literal(literal: &str) {
     let case = Case::new();
     Python::attach(|py| {

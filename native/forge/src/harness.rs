@@ -10,6 +10,8 @@ mod context;
 mod journal;
 #[path = "harness_mcp.rs"]
 pub mod mcp;
+#[path = "harness_mcp_schemas.rs"]
+pub mod mcp_schemas;
 #[path = "harness_outbound.rs"]
 mod outbound;
 #[path = "harness_policy.rs"]

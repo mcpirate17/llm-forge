@@ -131,8 +131,8 @@ impl SourceRoot {
         Ok(blob)
     }
 
-    /// Stage every candidate under one cooperating-writer lock. Publication is
-    /// sequential, not atomically visible across files. Recovery IDs survive errors.
+    /// `replace_many_monitored` without a poll, for the batch tests.
+    #[cfg(test)]
     pub(crate) fn replace_many<F>(
         &self,
         replacements: &[(&Snapshot, &str)],
@@ -144,6 +144,7 @@ impl SourceRoot {
         self.replace_many_inner(replacements, precommit, |_| Ok(()))
     }
 
+    #[cfg(test)]
     fn replace_many_inner<F, H>(
         &self,
         replacements: &[(&Snapshot, &str)],
@@ -157,6 +158,8 @@ impl SourceRoot {
         self.replace_many_monitored_inner(replacements, precommit, before_publish, || Ok(()))
     }
 
+    /// Stage every candidate under one cooperating-writer lock. Publication is
+    /// sequential, not atomically visible across files. Recovery IDs survive errors.
     pub(crate) fn replace_many_monitored<F, G>(
         &self,
         replacements: &[(&Snapshot, &str)],

@@ -3,8 +3,9 @@ use std::collections::BTreeMap;
 
 fn protocol() -> Protocol {
     Protocol::new(
-        json!({"tools":[{"name":"echo","inputSchema":{"type":"object","additionalProperties":false,
+        &json!({"tools":[{"name":"echo","inputSchema":{"type":"object","additionalProperties":false,
         "properties":{"text":{"type":"string"}},"required":["text"]}}]}),
+        Listing::Compact,
     )
     .unwrap()
 }
@@ -89,7 +90,7 @@ fn annotations_survive_discovery_without_expanding_call_authority() {
         "inputSchema":{"type":"object","additionalProperties":false,
             "properties":{"text":{"type":"string"}},"required":["text"]}}]});
     for version in LEGACY.iter().copied().map(Some).chain([None]) {
-        let mut protocol = Protocol::new(catalog.clone()).unwrap();
+        let mut protocol = Protocol::new(&catalog, Listing::Compact).unwrap();
         if let Some(version) = version {
             let initialized = reply(
                 &mut protocol,
@@ -170,9 +171,94 @@ fn valid_arguments_survive_forwarding_and_tool_errors_are_visible() {
 
 #[test]
 fn explicit_null_arguments_cannot_become_an_empty_tool_object() {
-    let mut protocol=Protocol::new(json!({"tools":[{"name":"noop","inputSchema":{"type":"object","additionalProperties":false}}]})).unwrap();
+    let mut protocol=Protocol::new(&json!({"tools":[{"name":"noop","inputSchema":{"type":"object","additionalProperties":false}}]}),Listing::Compact).unwrap();
     let mut request = modern("tools/call");
     request["params"]["name"] = json!("noop");
     request["params"]["arguments"] = Value::Null;
     assert_eq!(reply(&mut protocol, request)["result"]["isError"], true);
+}
+
+fn bounded_catalog() -> Value {
+    json!({"tools":[{"name":"save","inputSchema":{"type":"object","additionalProperties":false,
+        "required":["path"],"properties":{
+            "path":{"type":"string","minLength":1,"maxLength":4096},
+            "maxLength":{"type":"string","minLength":64,"maxLength":64},
+            "rows":{"type":"array","maxItems":2,"items":{"type":"string","minLength":0,"maxLength":8192}},
+            "cursor":{"type":"integer","minimum":0,"maximum":u64::MAX},
+            "limit":{"type":"integer","minimum":1,"maximum":100}}}},
+        {"name":"outbound_save","inputSchema":{"type":"object","additionalProperties":false,
+            "properties":{"path":{"type":"string","minLength":1,"maxLength":4096}}}}]})
+}
+
+fn call_reply(protocol: &mut Protocol, arguments: Value) -> Value {
+    let mut request = modern("tools/call");
+    request["params"]["name"] = json!("save");
+    request["params"]["arguments"] = arguments;
+    reply(protocol, request)
+}
+
+#[test]
+fn the_default_listing_leaves_out_only_bounds_a_model_does_not_need() {
+    let catalog = bounded_catalog();
+    let mut full = Protocol::new(&catalog, Listing::Full).unwrap();
+    assert_eq!(
+        reply(&mut full, modern("tools/list"))["result"]["tools"],
+        catalog["tools"]
+    );
+    let mut compact = Protocol::new(&catalog, Listing::Compact).unwrap();
+    let listed = reply(&mut compact, modern("tools/list"));
+    let schema = &listed["result"]["tools"][0]["inputSchema"];
+    assert_eq!(
+        *schema,
+        json!({"type":"object","additionalProperties":false,"required":["path"],"properties":{
+            "path":{"type":"string"},
+            "maxLength":{"type":"string","minLength":64,"maxLength":64},
+            "rows":{"type":"array","maxItems":2,"items":{"type":"string"}},
+            "cursor":{"type":"integer","minimum":0},
+            "limit":{"type":"integer","minimum":1,"maximum":100}}})
+    );
+    assert_eq!(listed["result"]["tools"][1], catalog["tools"][1]);
+}
+
+#[test]
+fn an_unlisted_bound_is_still_enforced_and_the_error_names_it() {
+    let too_long = json!({"path":"x".repeat(4097)});
+    let mut full = Protocol::new(&bounded_catalog(), Listing::Full).unwrap();
+    let mut compact = Protocol::new(&bounded_catalog(), Listing::Compact).unwrap();
+    for arguments in [too_long.clone(), json!({"path":""})] {
+        let plain = call_reply(&mut full, arguments.clone());
+        assert_eq!(plain["result"]["isError"], true);
+        let explained = call_reply(&mut compact, arguments);
+        assert_eq!(explained["result"]["isError"], true);
+        let text = explained["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.starts_with(plain["result"]["content"][0]["text"].as_str().unwrap()));
+        for bound in [
+            "path minLength 1",
+            "path maxLength 4096",
+            "rows[] maxLength 8192",
+            "cursor maximum 18446744073709551615",
+        ] {
+            assert!(text.contains(bound), "{bound} missing from {text}");
+        }
+    }
+    // Listed bounds and other mistakes keep their short errors.
+    let missing = call_reply(&mut compact, json!({}));
+    assert_eq!(missing["result"]["isError"], true);
+    assert!(!missing.to_string().contains("limits not shown"));
+}
+
+#[test]
+fn both_listings_forward_the_same_bytes() {
+    let mut request = modern("tools/call");
+    request["params"]["name"] = json!("save");
+    request["params"]["arguments"] = json!({"path":"a.rs","cursor":u64::MAX,"limit":100});
+    let input = serde_json::to_vec(&request).unwrap();
+    let forwarded = [Listing::Full, Listing::Compact].map(|listing| {
+        let mut protocol = Protocol::new(&bounded_catalog(), listing).unwrap();
+        match protocol.prepare(&input, &BTreeMap::new()) {
+            Action::Forward { bytes, .. } => bytes,
+            _ => panic!("valid call was not forwarded"),
+        }
+    });
+    assert_eq!(forwarded[0], forwarded[1]);
 }

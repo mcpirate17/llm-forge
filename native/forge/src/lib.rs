@@ -1,6 +1,11 @@
 //! Reusable native tool-call validation. No interpreter or runtime is required.
+// Also used by the `forge` executable and its integration tests; not a public API.
 pub mod active_state;
 pub mod analysis;
+#[doc(hidden)]
+pub mod bash_guard;
+#[doc(hidden)]
+pub mod bash_impact;
 #[cfg(target_os = "linux")]
 pub mod batch_execution;
 #[cfg(target_os = "linux")]
@@ -117,6 +122,8 @@ pub(crate) mod candidate_targeted_python;
 pub(crate) mod candidate_targeted_rust_coverage;
 #[cfg(target_os = "linux")]
 pub mod candidate_test_selection;
+#[doc(hidden)]
+pub mod cap_enforce;
 #[cfg(target_os = "linux")]
 pub mod cards;
 #[cfg(target_os = "linux")]
@@ -165,6 +172,14 @@ pub mod code_index;
 pub mod code_tools;
 #[cfg(target_os = "linux")]
 pub mod complexity_cli;
+#[doc(hidden)]
+pub mod context_telemetry;
+#[doc(hidden)]
+pub mod crg_gate;
+#[doc(hidden)]
+pub mod crg_refresh;
+#[doc(hidden)]
+pub mod current_work_guard;
 pub mod embedding;
 #[cfg(target_os = "linux")]
 pub mod embedding_broker;
@@ -177,7 +192,11 @@ pub mod graph_context_cache_storage;
 pub mod harness;
 pub mod identity;
 pub mod instant;
+#[doc(hidden)]
+pub mod interpreter;
 pub mod json_canon;
+#[doc(hidden)]
+pub mod ledger;
 pub mod local_ai_policy;
 pub mod local_clerk;
 pub mod mailbox_preview;
@@ -191,12 +210,24 @@ pub mod memory_ingest;
 pub mod memory_ingest_cli;
 #[cfg(target_os = "linux")]
 pub mod memory_store;
+#[doc(hidden)]
+pub mod merge;
 pub mod notes_index;
+#[doc(hidden)]
+pub mod obsidian_sync;
 pub mod ownership;
 pub mod ownership_lifecycle;
+#[doc(hidden)]
+pub mod post_edit_audit;
+#[doc(hidden)]
+pub mod pre_read;
 #[cfg(target_os = "linux")]
 pub mod process_listener;
+#[doc(hidden)]
+pub mod read_budget;
 pub mod repository;
+#[doc(hidden)]
+pub mod route;
 pub mod session_brief;
 pub mod session_close;
 pub mod session_policy;
@@ -204,6 +235,8 @@ pub mod session_status;
 #[cfg(target_os = "linux")]
 pub mod source_fingerprint;
 pub mod state_publish;
+#[doc(hidden)]
+pub mod subagent_transcript;
 #[cfg(target_os = "linux")]
 pub(crate) mod test_report;
 #[cfg(target_os = "linux")]
@@ -212,6 +245,10 @@ mod test_report_git;
 mod test_report_references;
 #[cfg(target_os = "linux")]
 pub(crate) mod test_report_worker;
+#[doc(hidden)]
+pub mod tool_quiet;
+#[doc(hidden)]
+pub mod workspace_hygiene;
 #[cfg(target_os = "linux")]
 pub(crate) use conductor_native::native_id;
 #[cfg(target_os = "linux")]

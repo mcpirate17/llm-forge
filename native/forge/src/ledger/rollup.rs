@@ -1,14 +1,14 @@
-//! `forge ledger rollup`: design step 2 (`docs/design/cost_ledger.md`
-//! sections 2, 3, 6 step 2). Turns the reader's per-file summaries (step 1,
-//! PR #35) into the three derived tables step 2 owns: `turn_attribution`,
-//! `session_rollup`, `hook_rollup`. `agent_rollup` (step 4, needs the
-//! `Agent:` trailer join) and calibration (step 3) are out of scope here.
+//! `forge ledger rollup`: turns the reader's per-file summaries into the
+//! derived tables `turn_attribution`, `session_rollup` and `hook_rollup`.
+//! With `--repo` it also writes `agent_rollup` (the `Agent:` trailer join).
+//! Calibration is `forge ledger calibrate`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::civil::civil_from_days;
 use anyhow::{bail, Context, Result};
 use clap::Args;
 use serde::Serialize;
@@ -26,14 +26,14 @@ use super::writer;
 /// split itself does not need it (it redistributes an already-known token
 /// total by byte *share*, not by an absolute bytes-to-tokens conversion);
 /// it is folded into `estimate_method` anyway so a reader of one row can see
-/// which assumption every number in it rests on, matching design section
-/// 3.4's "never print an uncalibrated number silently" rule -- silence is
-/// what is forbidden, not an uncalibrated number that names itself as one.
+/// which assumption every number in it rests on: an uncalibrated number is
+/// never printed silently -- silence is what is forbidden, not an
+/// uncalibrated number that names itself as one.
 const CHARS_PER_TOKEN: f64 = 4.0;
 
 const ESTIMATE_METHOD: &str = "byte_proportional_uncalibrated_cpt4";
 
-/// The calibration fixture (design step 3), embedded at build time so the
+/// The calibration fixture, embedded at build time so the
 /// bound a row claims is the bound the fixture tests froze -- no runtime
 /// path that could drift from it. When the fixture carries no measured
 /// `per_block_type` (the no-API-key debt path), rows keep the uncalibrated
@@ -57,7 +57,7 @@ pub struct RollupArgs {
     #[arg(long)]
     pub dry_run: bool,
 
-    /// Landed-PR git repo to join `session_rollup` against (design step 4).
+    /// Landed-PR git repo to join `session_rollup` against.
     /// When absent, `agent_rollup` is not computed at all -- steps 1-2's
     /// three tables behave exactly as before this flag existed.
     #[arg(long)]
@@ -68,12 +68,11 @@ pub struct RollupArgs {
     /// directory's basename `project_of()` already derives). Required with
     /// `--repo`; there is no default because guessing it wrong would either
     /// silently drop every join or -- far worse -- cross a project
-    /// boundary, which this design forbids outright.
+    /// boundary, which must never happen.
     #[arg(long)]
     pub project: Option<String>,
 
-    /// Per-session token cap for `agent_rollup.cap_breaches` (design step
-    /// 4, `--cap`).
+    /// Per-session token cap for `agent_rollup.cap_breaches`.
     #[arg(long, default_value_t = super::agent::DEFAULT_CAP)]
     pub cap: u64,
 
@@ -91,16 +90,15 @@ pub struct RollupArgs {
     pub no_subagents: bool,
 
     /// Integration branch `forge ledger landed` scans when `--repo` is
-    /// given. Default: whatever `refs/remotes/origin/HEAD` points at (the
-    /// LLM monorepo integrates on `master`, not `main`), falling back to
-    /// `main` when a repo has no origin/HEAD at all.
+    /// given. Default: whatever `refs/remotes/origin/HEAD` points at,
+    /// falling back to `main` when a repo has no origin/HEAD at all.
     #[arg(long)]
     pub branch: Option<String>,
 }
 
 /// One `turn_attribution` row: `TurnSummary`'s own fields (same order) plus
-/// the three this step adds. Field order matches the design's name order for
-/// the `TurnSummary`-covered fields; `tier` stays absent (step 4).
+/// the three this step adds. The `TurnSummary`-covered fields keep that
+/// struct's order; there is no `tier` column here.
 #[derive(Debug, Clone, Serialize)]
 pub struct TurnAttributionRow {
     pub session_id: Option<String>,
@@ -116,16 +114,15 @@ pub struct TurnAttributionRow {
     pub estimated_tokens_by_block_type: EstimatedTokensByBlockType,
     pub estimate_method: String,
     /// The measured per-block-type MAPE from the embedded calibration
-    /// fixture (design step 3), `null` when no bound was measured -- a bare
-    /// estimated number is what design section 3.4 forbids, so the error
+    /// fixture, `null` when no bound was measured -- a bare
+    /// estimated number is never published, so the error
     /// travels beside the estimate everywhere the estimate goes.
     pub estimate_error_pct: Option<super::calibrate::ErrorByBlockType>,
 }
 
 /// `usage.input_tokens + cache_read_input_tokens + cache_creation_input_tokens`
-/// redistributed across block types by byte share (design section 3, steps
-/// 1-2). `thinking` is excluded: it is never billed as input on the *next*
-/// turn (design section 3, step 1), so it gets no share of this turn's input
+/// redistributed across block types by byte share. `thinking` is excluded: it
+/// is never billed as input on the *next* turn, so it gets no share of this turn's input
 /// tokens. All zero when the turn has no chars in any included block (no
 /// split possible), never a fabricated non-zero guess.
 #[derive(Debug, Clone, Copy, Default, Serialize)]
@@ -165,12 +162,12 @@ pub struct SessionRollupRow {
     pub total_cache_creation: u64,
     /// Sum of `cache_creation_input_tokens * CHARS_PER_TOKEN` over turns
     /// where the turn's own byte total did not grow past the previous
-    /// turn's -- an approximation of "paid to re-cache bytes already seen"
-    /// (design section 1.3, section 2), not a measurement: the reader never
+    /// turn's -- an approximation of "paid to re-cache bytes already seen",
+    /// not a measurement: the reader never
     /// keeps enough of a turn's actual content to prove byte-identity.
     pub resend_bytes: u64,
     pub resend_events: u64,
-    /// `TranscriptSummary::harness_session_ids` (design step 4 join key)
+    /// `TranscriptSummary::harness_session_ids` (a join key)
     /// carried through unchanged: a transcript *file* already is one
     /// session in every real case (main-session and `agent-*.jsonl`
     /// transcripts alike), so the file-wide set the reader already computed
@@ -188,7 +185,7 @@ pub struct SessionRollupRow {
     /// `commit_subject` join key (`subject.rs`).
     pub commit_subject_digests: Vec<String>,
     /// Distinct `TurnSummary::model` values seen on this session's turns,
-    /// sorted (design step 4, `agent_rollup`'s tier inference input).
+    /// sorted (`agent_rollup`'s tier inference input).
     pub models: Vec<String>,
 }
 
@@ -202,7 +199,7 @@ pub struct HookRollupRow {
     pub total_output_bytes: u64,
 }
 
-/// One `task_dispatch` row (design section 5's routing evidence): a single
+/// One `task_dispatch` row (the model-routing evidence): a single
 /// `Agent` tool_use in a top-level transcript, joined to the subagent
 /// transcript it produced. The dispatch-side fields come from the parent;
 /// the transcript-side fields (from `model_used` on) are `None` when the
@@ -229,7 +226,7 @@ pub struct TaskDispatchRow {
     pub over_cap: Option<bool>,
     pub first_ts: Option<String>,
     pub last_ts: Option<String>,
-    /// The outcome join (design section 5, item 3): `None` for all three
+    /// The outcome join: `None` for all three
     /// whenever there is no `ledger/ci_history/<owner>_<repo>.json` cache to
     /// join against (no `--repo`, or the file does not exist) -- absence of
     /// data, never a measured negative. See `super::outcome`.
@@ -259,6 +256,81 @@ struct RollupOutput {
     /// the other three tables, even though every row in one invocation
     /// shares today's date (an aggregate has no single "day it happened").
     agent_rollup: Vec<(String, super::agent::AgentRollupRow)>,
+}
+
+/// Joins the landed commits under `repo` to this run's sessions, adding
+/// the `agent_rollup` rows and the `task_dispatch` outcomes.
+fn roll_up_landed(
+    args: &RollupArgs,
+    repo: &Path,
+    today: &str,
+    output: &mut RollupOutput,
+) -> Result<()> {
+    let project = args.project.as_deref().expect("checked above");
+    let commits = super::landed::scan(
+        repo,
+        args.since.as_deref(),
+        args.last,
+        args.branch.as_deref(),
+    )
+    .with_context(|| format!("scanning landed commits in {}", repo.display()))?;
+    let sessions: Vec<SessionRollupRow> = output
+        .session_rollup
+        .iter()
+        .map(|(_, row)| row.clone())
+        .collect();
+    let (agent_rows, joins) =
+        super::agent::build_agent_rollup(&commits, &sessions, project, args.cap);
+    report_joins(&joins);
+    for row in agent_rows {
+        output.agent_rollup.push((today.to_string(), row));
+    }
+
+    // The outcome join: reuses the same
+    // `joins` the agent_rollup step above just computed, so a
+    // `task_dispatch` row's `landed`/`required_rework`/
+    // `ci_red_on_first_push` agree with whatever `agent_rollup` already
+    // decided about that session's commits. Gated entirely on the
+    // `ci_history` cache existing under `repo` -- see `outcome::apply`.
+    super::outcome::apply(&mut output.task_dispatch, &joins, repo)
+        .with_context(|| format!("outcome join against {}", repo.display()))?;
+    Ok(())
+}
+
+/// Says on stderr how the landed commits joined, naming each unjoined one.
+fn report_joins(joins: &[super::agent::CommitJoin]) {
+    let unjoined = super::agent::unjoined_commit_count(joins);
+    if unjoined > 0 {
+        eprintln!(
+            "forge ledger rollup: {unjoined}/{} landed commits have no joined session:",
+            joins.len()
+        );
+        for join in joins.iter().filter(|j| j.join_method == "unjoined") {
+            eprintln!(
+                "  {} pr={}",
+                join.sha,
+                join.pr_number
+                    .map(|n| n.to_string())
+                    .unwrap_or_else(|| "-".to_string())
+            );
+        }
+    }
+    let ambiguous = joins.iter().filter(|j| j.ambiguous).count();
+    let by_method = |method: &str| joins.iter().filter(|j| j.join_method == method).count();
+    eprintln!(
+        "forge ledger rollup: joined {}/{} landed commits: session_url={} commit_subject={} time_window={} unjoined={}",
+        joins.len() - by_method("unjoined"),
+        joins.len(),
+        by_method("session_url"),
+        by_method("commit_subject"),
+        by_method("time_window"),
+        by_method("unjoined"),
+    );
+    if ambiguous > 0 {
+        eprintln!(
+            "forge ledger rollup: {ambiguous} landed commit(s) matched more than one session on a fallback join (commit_subject or time_window; every candidate was credited)"
+        );
+    }
 }
 
 pub fn run(args: RollupArgs) -> Result<i32> {
@@ -306,65 +378,7 @@ pub fn run(args: RollupArgs) -> Result<i32> {
     build_task_dispatch(&summaries, args.cap, &mut output)?;
 
     if let Some(repo) = &args.repo {
-        let project = args.project.as_deref().expect("checked above");
-        let commits = super::landed::scan(
-            repo,
-            args.since.as_deref(),
-            args.last,
-            args.branch.as_deref(),
-        )
-        .with_context(|| format!("scanning landed commits in {}", repo.display()))?;
-        let sessions: Vec<SessionRollupRow> = output
-            .session_rollup
-            .iter()
-            .map(|(_, row)| row.clone())
-            .collect();
-        let (agent_rows, joins) =
-            super::agent::build_agent_rollup(&commits, &sessions, project, args.cap);
-        let unjoined = super::agent::unjoined_commit_count(&joins);
-        if unjoined > 0 {
-            eprintln!(
-                "forge ledger rollup: {unjoined}/{} landed commits have no joined session (design step 4 finding, not tuned away):",
-                joins.len()
-            );
-            for join in joins.iter().filter(|j| j.join_method == "unjoined") {
-                eprintln!(
-                    "  {} pr={}",
-                    join.sha,
-                    join.pr_number
-                        .map(|n| n.to_string())
-                        .unwrap_or_else(|| "-".to_string())
-                );
-            }
-        }
-        let ambiguous = joins.iter().filter(|j| j.ambiguous).count();
-        let by_method = |method: &str| joins.iter().filter(|j| j.join_method == method).count();
-        eprintln!(
-            "forge ledger rollup: joined {}/{} landed commits: session_url={} commit_subject={} time_window={} unjoined={}",
-            joins.len() - by_method("unjoined"),
-            joins.len(),
-            by_method("session_url"),
-            by_method("commit_subject"),
-            by_method("time_window"),
-            by_method("unjoined"),
-        );
-        if ambiguous > 0 {
-            eprintln!(
-                "forge ledger rollup: {ambiguous} landed commit(s) matched more than one session on a fallback join (commit_subject or time_window; every candidate was credited)"
-            );
-        }
-        for row in agent_rows {
-            output.agent_rollup.push((today.clone(), row));
-        }
-
-        // The outcome join (design section 5, item 3): reuses the same
-        // `joins` the agent_rollup step above just computed, so a
-        // `task_dispatch` row's `landed`/`required_rework`/
-        // `ci_red_on_first_push` agree with whatever `agent_rollup` already
-        // decided about that session's commits. Gated entirely on the
-        // `ci_history` cache existing under `repo` -- see `outcome::apply`.
-        super::outcome::apply(&mut output.task_dispatch, &joins, repo)
-            .with_context(|| format!("outcome join against {}", repo.display()))?;
+        roll_up_landed(&args, repo, &today, &mut output)?;
     }
 
     if args.dry_run {
@@ -378,7 +392,7 @@ pub fn run(args: RollupArgs) -> Result<i32> {
 }
 
 /// Non-recursive: a directory argument contributes its immediate `*.jsonl`
-/// children only (design step 2, item 3) -- a subagent transcript
+/// children only -- a subagent transcript
 /// (`agent-*.jsonl`) sat beside its parent's file and was walked the same
 /// way before subagents were separated out. They live one level deeper now
 /// (`<dir>/<session-uuid>/subagents/agent-*.jsonl`, 521 of them under the
@@ -596,7 +610,7 @@ fn build_turn_attribution_row(
     }
 }
 
-/// Design section 3: redistribute this turn's total billed input tokens
+/// Redistribute this turn's total billed input tokens
 /// (`input_tokens + cache_read_input_tokens + cache_creation_input_tokens`)
 /// across blocks by their share of this turn's chars, excluding `thinking`.
 /// Every split field is a char count in the same unit since the calibration
@@ -620,7 +634,7 @@ fn estimate_tokens_by_block_type(turn: &TurnSummary) -> EstimatedTokensByBlockTy
     }
 }
 
-/// Design section 2 "Compaction detection": primary signal is the
+/// Compaction detection: primary signal is the
 /// `isCompactSummary` marker (one line per compaction, unambiguous); the
 /// `cache_read_input_tokens` drop heuristic is used only when a session has
 /// no marker at all (older transcripts, or a harness version that did not
@@ -642,12 +656,12 @@ fn count_compactions(turns: &[&TurnSummary], markers: &[&CompactionMarker]) -> u
     count
 }
 
-/// Design section 2 "Resend": a turn's own `bytes_by_block_type` total is
+/// Resend: a turn's own `bytes_by_block_type` total is
 /// the proxy for "new resident content introduced this turn"; when it does
 /// not exceed the previous turn's total but the turn still paid
 /// `cache_creation_input_tokens > 0`, that payment is treated as re-caching
-/// bytes already seen rather than genuinely new ones (approximation, per
-/// design -- the reader never retains actual bytes to prove identity).
+/// bytes already seen rather than genuinely new ones (an
+/// approximation -- the reader never retains actual bytes to prove identity).
 fn resend(turns: &[&TurnSummary]) -> (u64, u64) {
     let mut resend_bytes = 0u64;
     let mut resend_events = 0u64;
@@ -744,7 +758,7 @@ fn hook_row(hook: &HookStats) -> HookRollupRow {
     }
 }
 
-/// Design section 5's routing evidence: one `task_dispatch` row per `Agent`
+/// The model-routing evidence: one `task_dispatch` row per `Agent`
 /// tool_use in a *top-level* transcript (a subagent can itself dispatch, but
 /// those nested rows would need their own parent linkage -- out of scope
 /// until a consumer asks for it), joined to the subagent transcript read in
@@ -842,7 +856,9 @@ fn task_dispatch_row(
 /// Min/max timestamp over a summary's turns (a subagent file is one session,
 /// so file-wide IS session-wide for the summaries joined into
 /// `task_dispatch`), `(None, None)` when no turn carried a timestamp.
-fn ts_range(summary: &super::schema::TranscriptSummary) -> (Option<String>, Option<String>) {
+pub(super) fn ts_range(
+    summary: &super::schema::TranscriptSummary,
+) -> (Option<String>, Option<String>) {
     let mut first: Option<&str> = None;
     let mut last: Option<&str> = None;
     for turn in &summary.turns {
@@ -873,7 +889,7 @@ fn day_of_timestamp(ts: Option<&str>) -> Result<String> {
 /// `hook_rollup` rows carry no per-call timestamp (`HookStats` is already an
 /// aggregate with none) -- there is no "the day this data represents" to
 /// derive, so it is filed under the day the rollup command ran instead.
-pub(crate) fn today_utc_date() -> String {
+pub fn today_utc_date() -> String {
     let days = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -881,25 +897,6 @@ pub(crate) fn today_utc_date() -> String {
         / 86_400;
     let (y, m, d) = civil_from_days(days);
     format!("{y:04}-{m:02}-{d:02}")
-}
-
-/// Days-since-epoch (1970-01-01) to a proleptic Gregorian (year, month, day).
-/// Duplicated from `crate::civil::civil_from_days` (same algorithm, same
-/// source: Howard Hinnant's civil-calendar algorithms) rather than imported:
-/// `ledger/mod.rs` is compiled standalone via `#[path]` in
-/// `tests/ledger_fixtures.rs` (this binary crate has no lib target), which
-/// cannot see sibling top-level modules like `civil`.
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
 fn print_dry_run(output: &RollupOutput) -> Result<()> {
@@ -999,7 +996,7 @@ mod tests {
     }
 
     /// No bound (the committed debt fixture, or none at all): the row keeps
-    /// the uncalibrated label and a `null` error -- design 3.4's rule that
+    /// the uncalibrated label and a `null` error, because
     /// an estimate never travels without its error *or* its named absence.
     #[test]
     fn without_a_bound_the_row_stays_honestly_uncalibrated() {

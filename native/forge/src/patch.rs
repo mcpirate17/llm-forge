@@ -167,15 +167,6 @@ fn finish_plan(snapshot: Snapshot, candidate: String, language: Option<&str>) ->
 
 /// Publish sequentially under one root lock after the caller's source/config
 /// validator succeeds. Errors retain recovery IDs and describe rollback conflicts.
-pub fn apply_many<F>(root: &SourceRoot, plans: Vec<Plan>, precommit: F) -> Result<Vec<Report>>
-where
-    F: FnOnce() -> Result<()>,
-{
-    batch_reports(plans, |replacements| {
-        root.replace_many(replacements, precommit)
-    })
-}
-
 /// Poll publication/cancellation around each rename and throughout rollback.
 /// A poll failure starts rollback; it never abandons cleanup midway.
 pub fn apply_many_monitored<F, G>(

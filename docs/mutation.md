@@ -131,7 +131,7 @@ A survivor means the tests cannot see the code, or the code has no effect. The p
 | incomplete | `TIMEOUT`, `PROBE_FAILED`, `UNREPORTED` |
 | unmeasured | `OVER_BUDGET`, `BASELINE_UNUSABLE`, `UNCOMPILABLE`, `ARGUMENTS_UNCOPYABLE` |
 
-A clean sweep yields `NO_DIFFERENCE_OBSERVED` and goes to a human. Nothing excuses a survivor automatically.
+If pytest cannot run the driver tests (an import error, for example), the module is reported as incomplete and the driver files are named; it is not counted as `NOT_REACHED_BY_DRIVERS`. A clean sweep yields `NO_DIFFERENCE_OBSERVED` and goes to a human. Nothing excuses a survivor automatically.
 
 A probe waivers file `{"waivers": [{"module": ..., "rule": ..., "qualname": "*"}]}` (`qualname` defaults to `*`) turns a blocking probe finding into an advisory one marked `waived: true`; it does not touch mutation receipts. Candidate review runs the probe as the `equivalence-probe` check: blocking findings are high severity, incomplete ones medium. `make slop-probe SLOP_MODULE=path.py SLOP_TESTS='tests/...'` runs the legacy Python probe on one module.
 

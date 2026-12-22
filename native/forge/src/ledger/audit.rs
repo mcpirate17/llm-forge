@@ -1,23 +1,19 @@
-//! `forge ledger audit`: design step 5 (`docs/design/cost_ledger.md`
-//! section 4, section 6 step 5). Computes the five budget-ratchet metrics
+//! `forge ledger audit`: computes the five budget-ratchet metrics
 //! over a trailing window of `hook_rollup`/`session_rollup`/`agent_rollup`/
 //! `task_dispatch` day files and compares them to a recorded baseline
 //! receipt, in the same held/not-passed idiom `mutation_patch_audit.py`
 //! already uses for a generated campaign: `RATCHET_HELD` is a real status,
-//! never rounded up to `PASS`. Phase 3 step 4 (`docs/roadmap.md`) added the
-//! last two, `cap_breach_rate` and `cheap_tier_rework_rate`, on top of the
-//! original three (`median_hook_ms`, `resend_bytes_per_session`,
-//! `tokens_per_landed_pr`) from step 3.
+//! never rounded up to `PASS`. The five metrics are `median_hook_ms`,
+//! `resend_bytes_per_session`, `tokens_per_landed_pr`, `cap_breach_rate`
+//! and `cheap_tier_rework_rate`.
 //!
-//! Status per metric (design section 4's three prose rules, reconciled
-//! against its own worked example -- `docs/design/cost_ledger.md` section 6
-//! step 5's exit is "first run produces `RATCHET_HELD` baseline receipts",
-//! which only holds if a value exactly equal to a freshly recorded baseline
-//! is *not* `PASS`; `PASS` therefore means a strict improvement, not merely
-//! "inside tolerance"):
+//! Status per metric. A value exactly equal to a freshly recorded baseline
+//! is `RATCHET_HELD`, not `PASS`, so the run that records a baseline does
+//! not report an improvement; `PASS` means a strict improvement, not merely
+//! "inside tolerance":
 //!   - no recorded baseline for this metric, and no data this window either
 //!     (a metric that cannot yet exist, e.g. `cheap_tier_rework_rate` before
-//!     the `ci_history` fetcher ever runs) -> `NO_BASELINE`
+//!     the `ci_history` fetcher has been run) -> `NO_BASELINE`
 //!   - a recorded baseline exists, but no data this window -> `NO_DATA`
 //!   - a recorded baseline exists, but this window has no data and the
 //!     baseline itself is `null` (see below) -> `NO_BASELINE`, same as never
@@ -43,6 +39,7 @@
 //! happened at all), and that is not the same failure as a misconfigured
 //! root.
 
+use super::rollup::today_utc_date;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -55,6 +52,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use conductor_native::state_paths::ledger_root as resolve_ledger_root;
+
+use crate::civil::{civil_from_days, days_from_civil};
 const DEFAULT_WINDOW_DAYS: u32 = 7;
 const DEFAULT_TOLERANCE_PCT: f64 = 5.0;
 
@@ -162,8 +161,7 @@ struct AuditOutput {
 }
 
 // ---------------------------------------------------------------------------
-// Baseline file shape (design section 4, "`--record` writes the baseline
-// file").
+// Baseline file shape (`--record` writes this file).
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 struct BaselineMetric {
@@ -173,7 +171,7 @@ struct BaselineMetric {
 }
 
 /// `metrics` maps every name in `METRIC_NAMES` to `Some(..)` when `--record`
-/// had real data for it, or explicit `null` when it did not (Phase 3 step 4:
+/// had real data for it, or explicit `null` when it did not (e.g.
 /// `cheap_tier_rework_rate` is `null` until the `ci_history` fetcher exists).
 /// A key holding `null` and a key that is simply absent are treated
 /// identically by every reader (`.and_then(|opt| opt.as_ref())`); `--record`
@@ -391,8 +389,8 @@ fn metric_result(
 
 /// Worst-first so one metric's `NO_DATA`/`REGRESSION` cannot be hidden by
 /// the other two passing. `NO_DATA` outranks `NO_BASELINE`: a metric with
-/// no rows this window is a live measurement gap (the brief's "records
-/// `NO_DATA` ... as debt"), while `NO_BASELINE` is an expected, one-time
+/// no rows this window is a live measurement gap recorded as debt,
+/// while `NO_BASELINE` is an expected, one-time
 /// state for a metric never recorded yet.
 fn overall_status(metrics: &BTreeMap<String, MetricResult>) -> String {
     const RANK: [&str; 5] = [
@@ -501,8 +499,8 @@ fn compute_raw_metrics(
 
 /// Weighted median of `(value, weight)` pairs: sort by value, walk
 /// cumulative weight, return the value at which cumulative weight first
-/// reaches half the total. Matches the design's "median of `p50_ms` across
-/// `hook_rollup` rows weighted by `n_calls`" verbatim -- a call-heavy hook's
+/// reaches half the total. Used for the median of `p50_ms` across
+/// `hook_rollup` rows weighted by `n_calls`, so a call-heavy hook's
 /// p50 counts proportionally more than a rarely-called one's.
 fn weighted_median(pairs: &[(f64, u64)]) -> Option<f64> {
     if pairs.is_empty() {
@@ -576,10 +574,7 @@ fn sha256_of_files(paths: &[PathBuf]) -> Result<String> {
 }
 
 /// Every day string (`YYYY-MM-DD`) in the trailing window ending `today`,
-/// oldest first. Duplicated `civil_from_days` from `rollup.rs` rather than
-/// imported: `ledger/mod.rs` is compiled standalone via `#[path]` for the
-/// binary crate's integration tests (see `rollup.rs`'s own copy's doc
-/// comment), so a sibling top-level module cannot be reached from here.
+/// oldest first.
 fn window_days(today: &str, window_days: u32) -> Vec<String> {
     let today_ord = days_from_ymd(today);
     let span = window_days.max(1) as i64;
@@ -596,40 +591,6 @@ fn days_from_ymd(date: &str) -> i64 {
     let parts: Vec<i64> = date.split('-').filter_map(|p| p.parse().ok()).collect();
     let (y, m, d) = (parts[0], parts[1], parts[2]);
     days_from_civil(y, m as u32, d as u32)
-}
-
-/// Inverse of `civil_from_days` (Howard Hinnant's civil-calendar algorithm).
-fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = (y - era * 400) as u64;
-    let mp = if m > 2 { m - 3 } else { m + 9 };
-    let doy = (153 * mp + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy as u64;
-    era * 146_097 + doe as i64 - 719_468
-}
-
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { y + 1 } else { y }, m, d)
-}
-
-fn today_utc_date() -> String {
-    let days = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs() as i64
-        / 86_400;
-    let (y, m, d) = civil_from_days(days);
-    format!("{y:04}-{m:02}-{d:02}")
 }
 
 fn now_iso8601_utc() -> String {
@@ -764,7 +725,7 @@ mod tests {
 
     #[test]
     fn value_equal_to_baseline_is_ratchet_held_not_pass() {
-        // The design's own worked example: recording a baseline from the
+        // The worked example: recording a baseline from the
         // current window, then immediately checking against it, must not
         // read as an improvement.
         let result = metric_result(Some(10.0), 5, Some(&baseline_metric(10.0)));
@@ -804,7 +765,7 @@ mod tests {
     #[test]
     fn missing_value_and_missing_baseline_is_no_baseline_not_no_data() {
         // A metric that has never been recorded (e.g. `cheap_tier_rework_rate`
-        // before the `ci_history` fetcher exists) and has no data this
+        // before the `ci_history` fetcher has been run) and has no data this
         // window either must never read as an established metric's
         // measurement gap -- it cannot regress if it has never produced a
         // real value.

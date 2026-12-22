@@ -1,5 +1,8 @@
+#[path = "support/json_output.rs"]
+mod json_output;
 #[allow(dead_code)]
 mod support;
+use json_output::parsed;
 use serde_json::{json, Value};
 use std::fs;
 use std::io::Write;
@@ -21,14 +24,6 @@ fn command(host: &support::Host, provider: &str, args: &[&str]) -> Output {
         .args(args)
         .output()
         .unwrap()
-}
-fn parsed(output: Output) -> Value {
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    serde_json::from_slice(&output.stdout).unwrap()
 }
 fn fail(output: Output, fragment: &str) {
     assert!(!output.status.success());

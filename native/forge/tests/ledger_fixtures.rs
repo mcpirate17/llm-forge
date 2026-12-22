@@ -1,19 +1,8 @@
-//! `forge ledger read` fixture tests (design step 1,
-//! `docs/design/cost_ledger.md` section 6): frozen-JSON parity for four
+//! `forge ledger read` fixture tests: frozen-JSON parity for four
 //! synthetic transcript shapes and one telemetry shape, plus a direct check
 //! of the "no block text past the reader boundary" hard rule.
-//!
-//! This binary crate has no lib target (see `tests/guard_parity.rs`), so the
-//! ledger module is compiled in via `#[path]` rather than an external
-//! `extern crate forge` import.
 
-#[path = "../src/json_canon.rs"]
-#[allow(dead_code)]
-mod json_canon;
-#[path = "../src/ledger/mod.rs"]
-#[allow(dead_code)]
-// only reader/schema are exercised here; run()/CLI printing are covered by the `forge` binary itself.
-mod ledger;
+use forge::ledger;
 
 use std::fs;
 use std::path::Path;
