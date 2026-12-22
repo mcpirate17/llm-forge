@@ -244,6 +244,21 @@ fn corrupt_metadata_unknown_messages_and_invalid_flags_do_not_change_state() {
 }
 
 #[test]
+fn resolution_waits_out_a_busy_mailbox() {
+    let fixture = Fixture::new();
+    fixture.read();
+    let database = fixture.database();
+    database.execute_batch("BEGIN IMMEDIATE").unwrap();
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            database.execute_batch("COMMIT").unwrap();
+        });
+        fixture.resolved();
+    });
+}
+
+#[test]
 fn concurrent_resolution_is_idempotent_and_does_not_read_large_retained_bodies() {
     let fixture = Fixture::new();
     fixture.read();

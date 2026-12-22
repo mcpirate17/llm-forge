@@ -135,7 +135,7 @@ fn inspect_sidecar(mut metadata: impl FnMut() -> std::io::Result<Metadata>) -> R
     // SQLite removes journals during commit. Path lookup can pin the inode just
     // before unlink and return metadata with nlink=0 afterward. Re-stat its name
     // instead of treating that transient observation as a persistent unsafe file.
-    for _ in 0..8 {
+    for attempt in 0..8 {
         match metadata() {
             Ok(meta)
                 if meta.is_file()
@@ -143,7 +143,8 @@ fn inspect_sidecar(mut metadata: impl FnMut() -> std::io::Result<Metadata>) -> R
                     && meta.uid() == unsafe { libc::geteuid() }
                     && meta.len() <= MAX_DB_BYTES =>
             {
-                continue
+                // Back off, or a loaded machine spends every retry inside one commit.
+                std::thread::sleep(Duration::from_millis(attempt))
             }
             Ok(meta) => return validate(&meta, true),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -154,7 +155,9 @@ fn inspect_sidecar(mut metadata: impl FnMut() -> std::io::Result<Metadata>) -> R
 }
 
 fn configure(connection: &mut Connection, writable: bool) -> Result<()> {
-    connection.busy_timeout(Duration::from_millis(250))?;
+    // A rebuild can queue behind other rebuilds. Readers only wait out a commit,
+    // and stay short because a session brief reads this index.
+    connection.busy_timeout(Duration::from_secs(if writable { 3 } else { 1 }))?;
     connection.set_db_config(DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true)?;
     connection.set_limit(
         rusqlite::limits::Limit::SQLITE_LIMIT_LENGTH,

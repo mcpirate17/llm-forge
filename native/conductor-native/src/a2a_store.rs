@@ -545,7 +545,8 @@ impl Store {
         };
         let connection = Connection::open_with_flags(&path, flags)
             .with_context(|| format!("opening mailbox {}", path.display()))?;
-        connection.busy_timeout(Duration::from_secs(1))?;
+        // Writers queue behind each other; hooks only ever open read-only.
+        connection.busy_timeout(Duration::from_secs(if writable { 5 } else { 1 }))?;
         // Force SQLite to read the schema even when the requested table is absent.
         connection.query_row("SELECT count(*) FROM sqlite_master", [], |r| {
             r.get::<_, i64>(0)
