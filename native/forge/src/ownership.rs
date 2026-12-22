@@ -710,4 +710,24 @@ mod tests {
         assert!(!touch_claim(&repo.0, "claim-x", now + 1.0).unwrap());
         assert!(touch_claim(&repo.0, "claim-x", now + 61.0).unwrap());
     }
+
+    #[test]
+    fn a_claim_lasts_more_than_nothing_and_at_most_a_day() {
+        let repo = ScratchRepo::new("lifetime");
+        let created = instant::parse("2026-01-01T00:00:00+00:00").unwrap();
+        for (seconds, valid) in [
+            (0.0, false),
+            (1.0, true),
+            (24.0 * 3600.0, true),
+            (24.0 * 3600.0 + 1.0, false),
+        ] {
+            repo.write_claims(&[claim_json(
+                "claude",
+                &["a.py"],
+                &instant::isoformat_utc(created),
+                &instant::isoformat_utc(created + seconds),
+            )]);
+            assert_eq!(load_claims(&repo.0).is_ok(), valid, "{seconds}s");
+        }
+    }
 }

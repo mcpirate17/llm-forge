@@ -844,4 +844,21 @@ mod tests {
         assert_eq!(input.requested_model.as_deref(), Some("haiku"));
         assert_eq!(input.description.as_deref(), Some("clerical: tidy"));
     }
+
+    #[test]
+    fn only_an_exact_warn_relaxes_enforcement() {
+        let _guard = ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner());
+        std::env::remove_var("FORGE_MODE");
+        assert_eq!(resolve_mode(), "enforce");
+        for (value, mode) in [
+            ("enforce", "enforce"),
+            ("warn", "warn"),
+            ("WARN", "enforce"),
+            ("", "enforce"),
+        ] {
+            std::env::set_var("FORGE_MODE", value);
+            assert_eq!(resolve_mode(), mode, "{value:?}");
+        }
+        std::env::remove_var("FORGE_MODE");
+    }
 }

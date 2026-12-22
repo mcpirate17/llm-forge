@@ -230,10 +230,8 @@ fn evidence_inside_repo_symlink_writable_or_hardlinked_cannot_supply_authority()
 }
 
 #[test]
-fn foreign_uid_evidence_is_rejected_when_fixture_can_assign_ownership() {
-    if unsafe { libc::geteuid() } != 0 {
-        return;
-    }
+#[ignore = "needs root to give the evidence another owner"]
+fn foreign_uid_evidence_is_rejected() {
     let mut case = new_case();
     stage_lock(&case, "Cargo.lock", "2.0.0");
     let path = pin(&mut case, &bundle());

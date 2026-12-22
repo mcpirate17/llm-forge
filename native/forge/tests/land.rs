@@ -155,6 +155,11 @@ fn a_green_branch_fast_forwards_the_target_and_is_deleted() {
         "the advisory failure is reported: {}",
         text(&out)
     );
+    assert!(
+        !text(&out).contains("another run holds"),
+        "an uncontended lock is taken at once: {}",
+        text(&out)
+    );
     let after = f.remote_ref("master").unwrap();
     assert_ne!(before, after);
     assert!(

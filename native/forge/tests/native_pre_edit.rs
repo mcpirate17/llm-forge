@@ -32,6 +32,23 @@ impl Project {
     }
 
     fn run(&self, payload: &Value, native_hooks: Option<&str>, standalone: bool) -> Output {
+        self.run_in("enforce", payload, native_hooks, standalone)
+    }
+
+    fn warned(&self, payload: &Value) -> Value {
+        let output = self.run_in("warn", payload, None, false);
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        let mut answer: Value = serde_json::from_slice(&output.stdout).unwrap();
+        answer["hookSpecificOutput"].take()
+    }
+
+    fn run_in(
+        &self,
+        mode: &str,
+        payload: &Value,
+        native_hooks: Option<&str>,
+        standalone: bool,
+    ) -> Output {
         let mut command = Command::new(forge_binary::path());
         command
             .args(["hook", "PreToolUse"])
@@ -42,6 +59,7 @@ impl Project {
             .env("CRG_GATE_STATE_DIR", self.path().join("state"))
             .env("CRG_DATA_DIR", self.path().join("graph"))
             .env("GOVERNANCE_OWNER", "claude-lane")
+            .env("FORGE_MODE", mode)
             .env("PATH", "")
             .env("CONDUCTOR_SNAPSHOT_PYTHON", "/nonexistent/forbidden-python")
             .env("CONDUCTOR_PYTHON", "/nonexistent/forbidden-python")
@@ -162,6 +180,49 @@ fn native_inspection_marks_usage_but_execution_and_edit_tools_cannot_bypass_the_
             .unwrap()
             .contains("query the code graph"));
     }
+}
+
+#[test]
+fn warn_mode_advises_once_per_session_and_never_answers_for_the_client() {
+    let project = Project::new();
+    let advice = |answer: &Value| {
+        assert!(answer.get("permissionDecision").is_none(), "{answer}");
+        answer["additionalContext"]
+            .as_str()
+            .unwrap_or("")
+            .to_owned()
+    };
+    let first = advice(&project.warned(&edit("w", "Edit", "a.rs")));
+    assert!(first.contains("not blocked"), "{first}");
+    assert!(first.contains("query the code graph"), "{first}");
+    assert!(!first.contains("BLOCKED"), "{first}");
+    assert_eq!(advice(&project.warned(&edit("w", "Edit", "b.rs"))), "");
+
+    project.native(&graph("w"), false);
+    let claim = advice(&project.warned(&edit("w", "Edit", "a.rs")));
+    assert!(claim.contains("no live exact claim"), "{claim}");
+    assert_eq!(advice(&project.warned(&edit("w", "Write", "b.rs"))), "");
+}
+
+#[test]
+fn warn_mode_still_blocks_commands_that_destroy_work() {
+    let project = Project::new();
+    let shell = |command: &str| {
+        project.warned(&json!({"session_id": "d", "tool_name": "Bash",
+            "tool_input": {"command": command}}))
+    };
+    for command in [
+        "git push --force origin main",
+        "pip install x && git reset --hard",
+        "bash -c 'git clean -fdx'",
+        "rm -rf ~/important",
+    ] {
+        assert_eq!(shell(command)["permissionDecision"], "deny", "{command}");
+    }
+    let pip = shell("pip install numpy");
+    assert!(pip.get("permissionDecision").is_none(), "{pip}");
+    let text = pip["additionalContext"].as_str().unwrap();
+    assert!(text.contains("uv pip install"), "{text}");
 }
 
 #[test]

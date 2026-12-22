@@ -3,9 +3,8 @@
 //! first Rust piece). The hand edit this replaces: add a PreToolUse `.*`
 //! entry and a SubagentStop entry pointing at the forge binary, keep a
 //! backup at `.claude/settings.pre-forge.bak.json`. Hand edits do not
-//! survive a second host, a mode flip (warn -> enforce is scheduled for
-//! ~2026-09-20), or a binary path change; this module makes all three one
-//! command, and undoing it one command too.
+//! survive a second host, a mode flip, or a binary path change; this module
+//! makes all three one command, and undoing it one command too.
 //!
 //! Never replaces what it did not install: an entry is forge's iff one of
 //! its hooks' `command` ends with `forge hook <Event>`. Everything else in
@@ -61,7 +60,7 @@ pub struct InstallArgs {
     /// The host project root (the dir containing `.claude/`).
     #[arg(long)]
     pub(crate) host: PathBuf,
-    /// `FORGE_MODE` for the installed commands (warn first, enforce ~2026-09-20).
+    /// `FORGE_MODE` for the installed commands (`warn` advises, `enforce` blocks).
     #[arg(long, default_value = "warn")]
     pub(crate) mode: String,
     /// Only PreToolUse + SubagentStop, `FORGE_HOOK_STANDALONE=1`.

@@ -28,7 +28,7 @@ pub fn run_hook(event: &str, protocol: Protocol, host: Option<&std::path::Path>)
     let start = Instant::now();
     let result = match event {
         "PreToolUse" => match read_tool_payload() {
-            Ok(payload) => emit(&pretool_answer(&payload, standalone)),
+            Ok(payload) => emit(&mode_answer(&payload, standalone)),
             Err(error) => emit(&deny(&format!("Invalid hook payload: {error:#}"))),
         },
         "PostToolUse" => {
@@ -140,6 +140,23 @@ fn normalize_shell_payload(payload: &mut Value) -> Result<()> {
 
 fn deny(reason: &str) -> Value {
     json!({"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":reason}})
+}
+
+/// `FORGE_MODE=warn` advises instead of denying, except where a shell command
+/// would destroy work that cannot be recovered.
+fn mode_answer(payload: &Value, standalone: bool) -> Value {
+    let answer = pretool_answer(payload, standalone);
+    if crate::route::resolve_mode() != "warn" {
+        return answer;
+    }
+    if payload["tool_name"] == "Bash" {
+        if let Some(reason) =
+            handlers::command_from_payload(payload).and_then(crate::bash_guard::irreversible)
+        {
+            return deny(&reason);
+        }
+    }
+    crate::warn_mode::soften(answer, |kind| crate::crg_gate::first_notice(payload, kind))
 }
 
 fn pretool_answer(payload: &Value, standalone: bool) -> Value {

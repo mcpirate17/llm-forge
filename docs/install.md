@@ -34,12 +34,15 @@ binding at startup; setup does not start or extend the service. See
 Use the native provider installer for a new installation or migration:
 
 ```sh
-forge providers --host /path/to/project --provider claude install --mode enforce
-forge providers --host /path/to/project --provider claude install --mode enforce --apply
-forge providers --host /path/to/project --provider claude check --mode enforce
+forge providers --host /path/to/project --provider claude install --mode warn
+forge providers --host /path/to/project --provider claude install --mode warn --apply
+forge providers --host /path/to/project --provider claude check --mode warn
 ```
 
-The first command prints a read-only plan. Add `--apply` to publish it. Select
+The first command prints a read-only plan. Add `--apply` to publish it. `warn`
+advises and blocks only commands that destroy work; use `--mode enforce` when
+several agents share a checkout and every edit must be claimed
+([details](routing.md#forge_modewarn-default-enforce)). Select
 `codex`, `qwen` or `grok` explicitly for another provider. Claude and Codex receive
 native guard and lifecycle hooks; Qwen and Grok receive bounded mailbox startup
 only. A native installation does not create an A2A registration or infer an

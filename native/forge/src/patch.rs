@@ -254,3 +254,19 @@ impl Plan {
         Ok(report)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_replacement_may_fill_the_source_limit_but_not_pass_it() {
+        let source = format!("ab{}", "x".repeat(MAX_SOURCE_BYTES - 3));
+        assert_eq!(
+            replace(&source, "a", "yy", 1).unwrap().len(),
+            MAX_SOURCE_BYTES
+        );
+        let error = replace(&source, "a", "yyy", 1).unwrap_err().to_string();
+        assert!(error.contains("exceeds source byte limit"), "{error}");
+    }
+}
