@@ -5,39 +5,15 @@
 //! Drift found by this test is fixed in the docs, never in the policy or
 //! the messages.
 //!
-//! Same `#[path]`-inclusion pattern as the other integration tests in this
-//! crate (see tests/ledger_rollup.rs): this binary crate has no lib target,
-//! so `extern crate forge` is not an option. The message templates live in
-//! pub fns (`inherit_deny_reason`, `above_tier_deny_reason`,
-//! `over_cap_reason`, `near_cap_warning`) rather than pub consts because
-//! `format!` accepts only literal format strings -- the fn is the single
+//! The message templates live in pub fns (`inherit_deny_reason`,
+//! `above_tier_deny_reason`, `over_cap_reason`, `near_cap_warning`) rather than
+//! pub consts because `format!` accepts only literal format strings -- the fn is
+//! the single source a const could never be.
+
 //! source a const could never be.
 
-#[path = "../src/route.rs"]
-#[allow(dead_code)]
-mod route;
-
-#[path = "../src/cap_enforce.rs"]
-#[allow(dead_code)]
-mod cap_enforce;
-
-// Only so the `crate::` paths inside the two modules above resolve:
-// route.rs reaches crate::merge, cap_enforce.rs reaches
-// crate::subagent_transcript and crate::ledger.
-#[path = "../src/merge.rs"]
-#[allow(dead_code)]
-mod merge;
-
-#[path = "../src/subagent_transcript.rs"]
-#[allow(dead_code)]
-mod subagent_transcript;
-
-#[path = "../src/json_canon.rs"]
-#[allow(dead_code)]
-mod json_canon;
-#[path = "../src/ledger/mod.rs"]
-#[allow(dead_code)]
-mod ledger;
+use forge::cap_enforce;
+use forge::route;
 
 use route::{AgentInput, Policy, Verdict};
 

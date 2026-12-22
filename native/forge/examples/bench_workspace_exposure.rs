@@ -6,12 +6,8 @@
 //! small fixture repo if given); the Python side of the before/after
 //! comparison is measured separately by the PR body's recorded runs -- this
 //! file only owns the "after" half, like `bench_tool_quiet.rs`.
-//!
-//! This crate has no lib target, so `workspace_hygiene.rs` is pulled in via
-//! `#[path]`, the same way every test in this crate includes its module.
 
-#[path = "../src/workspace_hygiene.rs"]
-mod workspace_hygiene;
+use forge::workspace_hygiene;
 
 use std::time::Instant;
 

@@ -288,7 +288,7 @@ mod tests {
 
     #[test]
     fn native_remote_lookup_parses_origin_without_git_executable() {
-        let dir = std::env::temp_dir().join(forge::resource_id("outcome-native-test").unwrap());
+        let dir = std::env::temp_dir().join(crate::resource_id("outcome-native-test").unwrap());
         std::fs::create_dir(&dir).unwrap();
         let repo = git2::Repository::init(&dir).unwrap();
         repo.remote("origin", "git@github.com:example/project.git")

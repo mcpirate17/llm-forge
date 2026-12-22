@@ -55,6 +55,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use conductor_native::state_paths::ledger_root as resolve_ledger_root;
+
+use crate::civil::{civil_from_days, days_from_civil};
 const DEFAULT_WINDOW_DAYS: u32 = 7;
 const DEFAULT_TOLERANCE_PCT: f64 = 5.0;
 
@@ -576,10 +578,7 @@ fn sha256_of_files(paths: &[PathBuf]) -> Result<String> {
 }
 
 /// Every day string (`YYYY-MM-DD`) in the trailing window ending `today`,
-/// oldest first. Duplicated `civil_from_days` from `rollup.rs` rather than
-/// imported: `ledger/mod.rs` is compiled standalone via `#[path]` for the
-/// binary crate's integration tests (see `rollup.rs`'s own copy's doc
-/// comment), so a sibling top-level module cannot be reached from here.
+/// oldest first.
 fn window_days(today: &str, window_days: u32) -> Vec<String> {
     let today_ord = days_from_ymd(today);
     let span = window_days.max(1) as i64;
@@ -596,30 +595,6 @@ fn days_from_ymd(date: &str) -> i64 {
     let parts: Vec<i64> = date.split('-').filter_map(|p| p.parse().ok()).collect();
     let (y, m, d) = (parts[0], parts[1], parts[2]);
     days_from_civil(y, m as u32, d as u32)
-}
-
-/// Inverse of `civil_from_days` (Howard Hinnant's civil-calendar algorithm).
-fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = (y - era * 400) as u64;
-    let mp = if m > 2 { m - 3 } else { m + 9 };
-    let doy = (153 * mp + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy as u64;
-    era * 146_097 + doe as i64 - 719_468
-}
-
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
 fn today_utc_date() -> String {

@@ -1,9 +1,6 @@
 //! Current-only cooperative guard timings; excludes JSON parsing, process
 //! startup, other hook handlers and model latency. No command is executed.
-#[path = "../src/current_work_guard.rs"]
-#[allow(dead_code)]
-mod current_work_guard;
-use forge::{local_ai_policy, write_targets};
+use forge::current_work_guard;
 
 use serde_json::json;
 use std::hint::black_box;

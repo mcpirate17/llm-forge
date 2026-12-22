@@ -1,19 +1,19 @@
 //! Native agent platform: hooks, governance evidence, coordination and costs.
 
 use forge::active_state;
-mod bash_guard;
-mod bash_impact;
+use forge::bash_guard;
+use forge::bash_impact;
 mod bounded_child;
-mod cap_enforce;
+use forge::cap_enforce;
 mod claims;
 use forge::civil;
 mod config_store;
-mod context_telemetry;
+use forge::context_telemetry;
 mod context_telemetry_cli;
 mod context_tools;
-mod crg_gate;
-mod crg_refresh;
-mod current_work_guard;
+use forge::crg_gate;
+use forge::crg_refresh;
+use forge::current_work_guard;
 mod dispatch;
 mod doctor;
 use forge::equivalence_worker;
@@ -24,18 +24,17 @@ mod hook_protocol;
 mod hooks_install;
 use forge::identity;
 use forge::instant;
-mod interpreter;
+use forge::interpreter;
 use forge::json_canon;
 mod land;
 mod land_exec;
-mod ledger;
+use forge::ledger;
 mod legacy_hook_api;
-use forge::local_ai_policy;
 mod local_check;
 mod local_check_receipt;
 mod mailbox;
 mod mcp_setup;
-mod merge;
+use forge::merge;
 use forge::mutation_plan;
 #[cfg(target_os = "linux")]
 mod mutation_evidence_cli;
@@ -43,19 +42,18 @@ mod mutation_results;
 mod mutation_run_cli;
 use forge::mutation_receipt_verify;
 use forge::notes_index;
-mod obsidian_sync;
-use forge::ownership;
+use forge::obsidian_sync;
 mod performance;
-mod post_edit_audit;
+use forge::post_edit_audit;
 mod post_tool;
 mod pre_edit;
-mod pre_read;
+use forge::pre_read;
 mod project;
 mod provider;
 mod providers;
-mod read_budget;
+use forge::read_budget;
 mod receipt_show;
-mod route;
+use forge::route;
 use forge::session_brief;
 mod session_end;
 use forge::session_policy;
@@ -65,16 +63,16 @@ mod session_start;
 mod session_status_cli;
 mod status;
 mod subagent_stop;
-mod subagent_transcript;
+use forge::subagent_transcript;
 mod sweep;
 mod takeover;
 mod task_limits;
 mod task_run;
 mod tasks;
 mod telemetry;
-mod tool_quiet;
+use forge::tool_quiet;
 mod warn_mode;
-mod workspace_hygiene;
+use forge::workspace_hygiene;
 mod workspace_runtime;
 use forge::write_targets;
 
@@ -332,11 +330,8 @@ enum ReceiptCommand {
 }
 
 /// `forge route`'s cap and routing verdict for one subagent_type, for
-/// `ledger rollup-agent` (Phase 3 step 3, items 1 and 3): lives here, not
-/// in `ledger::agent_upsert`, because `route` is a top-level module the
-/// `ledger` tree cannot `use` when compiled standalone by the
-/// `tests/ledger_*.rs` integration binaries -- see `agent_upsert::run`'s
-/// doc comment. Falls back to the crate's `DEFAULT_CAP` and a bare
+/// `ledger rollup-agent` (Phase 3 step 3, items 1 and 3), injected into
+/// `agent_upsert::run`. Falls back to the crate's `DEFAULT_CAP` and a bare
 /// `"allow"`/no-model verdict if the embedded policy ever fails to parse,
 /// same as `dispatch.rs`/`cap_enforce.rs` do for the live `PreToolUse`
 /// seam -- an unparseable policy must never manufacture a false `"deny"`

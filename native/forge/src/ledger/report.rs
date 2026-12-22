@@ -135,13 +135,7 @@ fn within_window(ts: Option<&str>, today: &str, days: u64) -> bool {
     today_days.saturating_sub(ts_days) <= days as i64
 }
 
-/// Parses a `YYYY-MM-DD` date into days-since-epoch (1970-01-01), Howard
-/// Hinnant's civil-calendar algorithm -- the same one `rollup.rs`'s
-/// `civil_from_days` inverts, duplicated here rather than imported for the
-/// same reason `rollup.rs` gives: `ledger/mod.rs` is compiled standalone via
-/// `#[path]` in `tests/ledger_fixtures.rs`, which cannot see a private
-/// helper in a sibling module either way, so a shared helper would need its
-/// own `pub(crate)` surface for four lines of arithmetic.
+/// Parses a `YYYY-MM-DD` date into days-since-epoch (1970-01-01).
 fn days_since_epoch_str(date: &str) -> Option<i64> {
     let mut parts = date.splitn(3, '-');
     let y: i64 = parts.next()?.parse().ok()?;

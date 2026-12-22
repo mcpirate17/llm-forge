@@ -2,17 +2,9 @@
 //! the sampler is deterministic under a seed, stratifies per session, caps
 //! at `--per-session`, and never emits block text. The CLI tests exercise
 //! the compiled binary (`FORGE_TEST_BIN`); the frozen-fixture test
-//! compiles the ledger module in via `#[path]`, the same pattern as
-//! `tests/ledger_fixtures.rs` (this crate has no lib target).
+//! calls the library's ledger module.
 
-#[path = "../src/json_canon.rs"]
-#[allow(dead_code)]
-mod json_canon;
-#[path = "../src/ledger/mod.rs"]
-#[allow(dead_code)]
-// only calibrate's fixture parser is exercised here; the CLI tests below
-// cover the sampler end to end through the binary itself.
-mod ledger;
+use forge::ledger;
 
 #[path = "support/forge_binary.rs"]
 mod forge_binary;

@@ -9,6 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use crate::civil::civil_from_days;
 use anyhow::{bail, Context, Result};
 use clap::Args;
 use serde::Serialize;
@@ -873,7 +874,7 @@ fn day_of_timestamp(ts: Option<&str>) -> Result<String> {
 /// `hook_rollup` rows carry no per-call timestamp (`HookStats` is already an
 /// aggregate with none) -- there is no "the day this data represents" to
 /// derive, so it is filed under the day the rollup command ran instead.
-pub(crate) fn today_utc_date() -> String {
+pub fn today_utc_date() -> String {
     let days = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -881,25 +882,6 @@ pub(crate) fn today_utc_date() -> String {
         / 86_400;
     let (y, m, d) = civil_from_days(days);
     format!("{y:04}-{m:02}-{d:02}")
-}
-
-/// Days-since-epoch (1970-01-01) to a proleptic Gregorian (year, month, day).
-/// Duplicated from `crate::civil::civil_from_days` (same algorithm, same
-/// source: Howard Hinnant's civil-calendar algorithms) rather than imported:
-/// `ledger/mod.rs` is compiled standalone via `#[path]` in
-/// `tests/ledger_fixtures.rs` (this binary crate has no lib target), which
-/// cannot see sibling top-level modules like `civil`.
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    (if m <= 2 { y + 1 } else { y }, m, d)
 }
 
 fn print_dry_run(output: &RollupOutput) -> Result<()> {

@@ -30,14 +30,9 @@ use anyhow::{Context, Result};
 pub use conductor_native::state_paths::ledger_root as resolve_ledger_root;
 
 /// The crate-wide mutex serializing tests that mutate process-wide env
-/// vars (`FORGE_MODE` today). Lives here -- not in `route` or
-/// `cap_enforce` -- because the ledger tree is the only module set
-/// compiled into every test binary whose tests touch `FORGE_MODE`: the
-/// unit-test binary, the ledger-only integration tests (tests/ledger_*.rs,
-/// which compile agent_upsert's tests), and tests/routing_docs_sync.rs
-/// (which compiles route, cap_enforce and this tree together). Two
-/// different mutexes guarding one env var provide no mutual exclusion at
-/// all (the convention `post_tool`'s tests document).
+/// vars (`FORGE_MODE` today): `route`, `cap_enforce` and `ledger` tests all
+/// read it, and two different mutexes guarding one env var provide no mutual
+/// exclusion at all.
 #[cfg(test)]
 pub(crate) mod test_env {
     pub(crate) static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());

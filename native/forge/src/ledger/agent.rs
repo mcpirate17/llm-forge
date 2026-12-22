@@ -18,6 +18,7 @@
 
 use std::collections::BTreeSet;
 
+use crate::civil::days_from_civil;
 use serde::Serialize;
 
 use super::landed::LandedCommitRow;
@@ -79,19 +80,6 @@ fn parse_utc_seconds(ts: &str) -> Option<i64> {
     let mm: i64 = time_parts.next()?.parse().ok()?;
     let ss: i64 = time_parts.next()?.parse().ok()?;
     Some(days_from_civil(y, m, d) * 86_400 + hh * 3600 + mm * 60 + ss)
-}
-
-/// Inverse of `rollup.rs::civil_from_days` (same Howard Hinnant
-/// civil-calendar algorithm, duplicated for the same reason: this module
-/// tree is compiled standalone via `#[path]` in the integration tests).
-fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = (y - era * 400) as u64;
-    let mp = if m > 2 { m - 3 } else { m + 9 } as u64;
-    let doy = (153 * mp + 2) / 5 + d as u64 - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe as i64 - 719_468
 }
 
 /// True when `[a_start, a_end]` and `[b_start, b_end]` overlap at all

@@ -133,7 +133,7 @@ fn prune(path: &Path, keep: usize) -> io::Result<()> {
     Ok(())
 }
 fn rotate(path: &Path) -> io::Result<()> {
-    let id = forge::resource_id("rotation").map_err(io::Error::other)?;
+    let id = crate::resource_id("rotation").map_err(io::Error::other)?;
     let tail = id
         .strip_prefix("rotation-")
         .ok_or_else(|| invalid("invalid rotation identity"))?;
@@ -183,7 +183,7 @@ mod tests {
     struct Scratch(PathBuf);
     impl Scratch {
         fn new() -> Self {
-            let dir = std::env::temp_dir().join(forge::resource_id("telemetry-test").unwrap());
+            let dir = std::env::temp_dir().join(crate::resource_id("telemetry-test").unwrap());
             fs::create_dir(&dir).unwrap();
             Self(dir)
         }

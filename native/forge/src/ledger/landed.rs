@@ -115,16 +115,16 @@ fn since_cutoff(raw: &str) -> Result<i64> {
         && value.as_bytes().get(4) == Some(&b'-')
         && value.as_bytes().get(7) == Some(&b'-')
     {
-        let now = forge::instant::isoformat_utc(forge::instant::now());
+        let now = crate::instant::isoformat_utc(crate::instant::now());
         let date = format!("{value}{}", &now[10..19]);
-        let parsed = forge::instant::parse(&format!("{date}+00:00"))
+        let parsed = crate::instant::parse(&format!("{date}+00:00"))
             .with_context(|| format!("invalid --since date {raw:?}"))?;
-        if &forge::instant::isoformat_utc(parsed)[..10] != value {
+        if &crate::instant::isoformat_utc(parsed)[..10] != value {
             bail!("invalid --since date {raw:?}");
         }
         return Ok(parsed as i64);
     }
-    if let Some(value) = forge::instant::parse(value) {
+    if let Some(value) = crate::instant::parse(value) {
         return Ok(value as i64);
     }
     let parts: Vec<_> = value.split_whitespace().collect();
@@ -144,7 +144,7 @@ fn since_cutoff(raw: &str) -> Result<i64> {
         if number < 0 {
             bail!("--since interval must be nonnegative");
         }
-        return (forge::instant::now() as i64)
+        return (crate::instant::now() as i64)
             .checked_sub(duration)
             .context("--since interval overflow");
     }
@@ -199,7 +199,7 @@ fn commit_row(repo: &git2::Repository, commit: &git2::Commit<'_>) -> Result<Land
     let mut diff = repo.diff_tree_to_tree(parent.as_ref(), Some(&tree), None)?;
     diff.find_similar(None)?;
     let stats = diff.stats()?;
-    let stamp = forge::instant::isoformat_utc(commit.time().seconds() as f64);
+    let stamp = crate::instant::isoformat_utc(commit.time().seconds() as f64);
     let merged_at = stamp.strip_suffix("+00:00").unwrap_or(&stamp).to_owned() + "Z";
     Ok(LandedCommitRow {
         sha: commit.id().to_string(),
@@ -258,7 +258,7 @@ mod tests {
 
     #[test]
     fn native_scan_selects_origin_head_and_reads_first_parent_stats() {
-        let dir = std::env::temp_dir().join(forge::resource_id("landed-native-test").unwrap());
+        let dir = std::env::temp_dir().join(crate::resource_id("landed-native-test").unwrap());
         std::fs::create_dir(&dir).unwrap();
         let repo = git2::Repository::init(&dir).unwrap();
         let blob = repo.blob(b"one\ntwo\n").unwrap();

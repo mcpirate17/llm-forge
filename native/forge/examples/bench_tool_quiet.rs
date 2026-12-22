@@ -5,13 +5,8 @@
 //! Python side of the before/after comparison is measured separately, in
 //! process, by `research/tmp/bench_tool_quiet.py` (not part of the crate --
 //! this file only owns the "after" half).
-//!
-//! This crate has no lib target, so `tool_quiet.rs` is pulled in via
-//! `#[path]`, the same way every test in this crate includes its module
-//! under test.
 
-#[path = "../src/tool_quiet.rs"]
-mod tool_quiet;
+use forge::tool_quiet;
 
 use serde_json::json;
 use std::time::Instant;

@@ -1,31 +1,10 @@
 //! The shell tool's workdir and the claim gate's protected checkout are
 //! independent, even when the hook itself was installed by that checkout.
 
-#[path = "../src/civil.rs"]
-mod civil;
-#[path = "../src/crg_gate.rs"]
-mod crg_gate;
-#[path = "../src/crg_refresh.rs"]
-#[allow(dead_code)]
-mod crg_refresh;
-#[path = "../src/current_work_guard.rs"]
-mod current_work_guard;
+use forge::crg_gate;
 #[path = "support/forge_binary.rs"]
 mod forge_binary;
-#[path = "../src/identity.rs"]
-mod identity;
-#[path = "../src/instant.rs"]
-mod instant;
-#[path = "../src/interpreter.rs"]
-#[allow(dead_code)]
-mod interpreter;
-#[path = "../src/json_canon.rs"]
-#[allow(dead_code)]
-mod json_canon;
-use forge::local_ai_policy;
-use forge::ownership;
-#[path = "../src/write_targets.rs"]
-mod write_targets;
+use forge::instant;
 
 use serde_json::{json, Value};
 use std::collections::HashMap;

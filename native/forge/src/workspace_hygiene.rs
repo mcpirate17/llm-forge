@@ -30,16 +30,12 @@ use std::time::SystemTime;
 pub const DEFAULT_STALE_HOURS: f64 = 24.0;
 
 /// Serializes tests that set `CONDUCTOR_INTEGRATION_BRANCH`: every test that
-/// resolves an integration line reads it, and the handlers' session-start test
-/// reaches it through `exposure_line`, so it takes this lock too. Lives at
-/// module level (not in `tests`) because this file is also compiled verbatim
-/// into the parity binary via `#[path]`, where `crate::handlers` does not
-/// exist -- the lock must not reference anything outside this file.
+/// resolves an integration line reads it.
 #[cfg(test)]
-pub(crate) static INTEGRATION_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+static INTEGRATION_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn git_output(repo: &Path, args: &[&str]) -> Result<std::process::Output> {
-    forge::workspace_integration::probe(repo, args)
+    crate::workspace_integration::probe(repo, args)
 }
 fn git_out(repo: &Path, args: &[&str]) -> Result<String> {
     let done = git_output(repo, args)?;
@@ -76,7 +72,7 @@ fn git_quiet(repo: &Path, args: &[&str]) -> Option<String> {
 /// explicit command) allows it; `cheap_exposure_counts` and the SessionStart
 /// path pass false so session start never opens a connection.
 pub fn default_integration_ref(repo: &Path, allow_network: bool) -> Result<String> {
-    forge::workspace_integration::default_integration_ref(repo, allow_network)
+    crate::workspace_integration::default_integration_ref(repo, allow_network)
 }
 
 /// Commits on HEAD reachable from no `refs/remotes/*` or `refs/snapshots/**`

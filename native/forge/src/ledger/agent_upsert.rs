@@ -78,15 +78,9 @@ pub struct AgentRouteResolution {
     pub would_assign_model: bool,
 }
 
-/// `resolve` is injected by the caller (`main.rs`) rather than called here
-/// directly: `forge route`'s `Policy`/`AgentInput`/`Verdict` live in the
-/// top-level `route` module, which this file cannot `use crate::route::..`
-/// from -- `ledger/mod.rs` is compiled standalone via `#[path]` in the
-/// `tests/ledger_*.rs` integration binaries, none of which have a `route`
-/// module at their crate root. Injecting the resolution keeps this file
-/// buildable in both contexts while still letting the real binary compute
-/// it from the embedded routing policy, same as `dispatch.rs`/
-/// `cap_enforce.rs` do for the live `PreToolUse` seam.
+/// `resolve` is injected by the caller (`main.rs`), which computes it from the
+/// embedded routing policy the same way `dispatch.rs`/`cap_enforce.rs` do for
+/// the live `PreToolUse` seam, so this file needs no `route` types.
 pub fn run(
     args: AgentUpsertArgs,
     resolve: impl Fn(Option<&str>) -> AgentRouteResolution,

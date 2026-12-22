@@ -106,7 +106,7 @@ fn record_failure(store: &Path, error: &str) -> Result<()> {
 fn batch(host: &Path, remaining: Duration) -> Result<()> {
     let mut command = Command::new(std::env::current_exe()?);
     command.args(["graph", "--host"]).arg(host).arg("index");
-    let output = forge::process_probe::run(&mut command, remaining, 65536)?;
+    let output = crate::process_probe::run(&mut command, remaining, 65536)?;
     ensure!(
         output.status.success(),
         "native graph index {}: {}",

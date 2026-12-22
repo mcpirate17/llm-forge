@@ -3,17 +3,8 @@
 //! synthetic 3-session scenario (a compaction, a resend pattern, and a
 //! subagent transcript) plus one telemetry file, and an idempotence check
 //! that writing the same input twice does not duplicate or perturb rows.
-//!
-//! Same `#[path]`-inclusion pattern as `tests/ledger_fixtures.rs`: this
-//! binary crate has no lib target, so `extern crate forge` is not an
-//! option here either.
 
-#[path = "../src/json_canon.rs"]
-#[allow(dead_code)]
-mod json_canon;
-#[path = "../src/ledger/mod.rs"]
-#[allow(dead_code)]
-mod ledger;
+use forge::ledger;
 
 #[path = "support/forge_binary.rs"]
 mod forge_binary;

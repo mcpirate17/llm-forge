@@ -591,12 +591,6 @@ pub(crate) mod tests {
         let _guard = ENV_LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        // The exposure line resolves the integration line, which reads
-        // CONDUCTOR_INTEGRATION_BRANCH; workspace_hygiene's env-override test
-        // sets that variable under this same lock.
-        let _integration = crate::workspace_hygiene::INTEGRATION_ENV_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         // A scratch git repo so the line is a real count, not the degrade
         // text; CLAUDE_PROJECT_DIR is what the handler reports on.
         let dir = std::env::temp_dir().join(format!(
@@ -658,16 +652,6 @@ pub(crate) mod tests {
     #[test]
     fn crg_refresh_report_pre_handler_is_silent_with_no_marker_file() {
         let _guard = ENV_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        // `CrgRefreshReportPre.run` reads the store through `store_dir`, which
-        // prefers the process-global `CRG_DATA_DIR` -- a var THIS module's lock
-        // does not cover. `crg_refresh`'s own tests mutate it under their own
-        // lock, and two different mutexes guarding the same env var provide no
-        // mutual exclusion at all (its `pub(crate)` exists for exactly this),
-        // so take both: this module's for `CLAUDE_PROJECT_DIR`, theirs for
-        // `CRG_DATA_DIR`.
-        let _crg_guard = crate::crg_refresh::tests::ENV_LOCK
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let dir =

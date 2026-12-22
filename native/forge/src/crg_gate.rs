@@ -18,7 +18,7 @@ pub const REMEDY: &str = "Create a narrow governance claim first: \
 forge claim create --justification '<why>' <paths> \
 (CRG_GATE_ENFORCE_WORKTREES=0 disables worktree enforcement fleet-wide).";
 
-pub use forge::repository::checkout_of;
+pub use crate::repository::checkout_of;
 
 /// `session_checkout`: the checkout the session works in, else `repo_root`.
 /// `repo_common_dir` is `repo_root`'s own common dir (Python's module-level
@@ -59,7 +59,7 @@ fn tool_input(payload: &Value) -> &Value {
 /// The shell tool's own directory takes priority over the session directory.
 /// A relative workdir is interpreted from the session cwd, as a tool runner
 /// would; this path never changes the protected checkout.
-pub(crate) fn command_cwd(payload: &Value, repo_root: &Path) -> PathBuf {
+pub fn command_cwd(payload: &Value, repo_root: &Path) -> PathBuf {
     let session = payload
         .get("cwd")
         .and_then(Value::as_str)
@@ -286,7 +286,7 @@ pub fn first_notice(payload: &Value, notice: &str) -> bool {
 
 /// Record a graph tool call before it queries the graph. `mark` has no
 /// decision of its own; I/O errors become visible hook errors at dispatch.
-pub(crate) fn is_graph_tool_name(name: &str) -> bool {
+pub fn is_graph_tool_name(name: &str) -> bool {
     matches!(
         name,
         "mcp__forge__code_inspect" | "mcp__forge__code_fold" | "mcp__forge__code_search"
@@ -528,7 +528,7 @@ fn bash_target_views(
             let classified = if let Ok(relative) = absolute.strip_prefix(repo_root) {
                 Some((relative.to_string_lossy().into_owned(), None))
             } else if let Some((checkout, common)) =
-                forge::repository::checkout_of_checked(&absolute)?
+                crate::repository::checkout_of_checked(&absolute)?
             {
                 if Some(common.as_path()) == repo_common_dir {
                     absolute
@@ -663,7 +663,7 @@ pub(crate) fn classify_targets(
             local.push(relative.to_string_lossy().into_owned());
             continue;
         }
-        let Some((root, common)) = forge::repository::checkout_of_checked(&target)? else {
+        let Some((root, common)) = crate::repository::checkout_of_checked(&target)? else {
             continue;
         };
         if Some(common.as_path()) == repo_common_dir {
@@ -762,13 +762,6 @@ pub(crate) mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::Mutex;
 
-    /// `pub(crate)` (module and lock both) so that any other `#[path]`-included
-    /// test binary that pulls this file in (e.g.
-    /// `tests/bash_pretooluse_hooks_parity.rs`) and *also* mutates
-    /// `CRG_GATE_STATE_DIR` from its own top-level test can serialize against
-    /// this same lock instead of racing it with an unrelated `Mutex` of its
-    /// own -- two different `Mutex` instances guarding the same env var
-    /// provide no mutual exclusion at all.
     pub(crate) static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     struct ScratchRepo {

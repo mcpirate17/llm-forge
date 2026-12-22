@@ -255,7 +255,7 @@ pub const GRAPH_SUFFIXES: &[&str] = &[
 /// `crg_gate._target_paths`: the write targets a payload names -- the five
 /// path keys of `tool_input`, plus every `*** Add/Update/Delete File:` header
 /// inside a patch-shaped string field.
-pub(crate) fn target_paths(payload: &Value) -> Vec<String> {
+pub fn target_paths(payload: &Value) -> Vec<String> {
     let mut paths = Vec::new();
     let empty = serde_json::Map::new();
     let tool_input = payload
@@ -469,7 +469,7 @@ fn consume_notice_file(store: &Path) -> anyhow::Result<Option<String>> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
     }
-    let text = String::from_utf8(forge::bounded_file::read(&failed_path, 65536)?)?;
+    let text = String::from_utf8(crate::bounded_file::read(&failed_path, 65536)?)?;
     std::fs::remove_file(&failed_path)?;
     std::fs::File::open(store)?.sync_all()?;
     Ok(Some(text))
@@ -580,7 +580,7 @@ pub fn failure_output(event: &str, repo_root: &Path) -> Value {
 pub fn stale_reason(repo_root: &Path) -> std::io::Result<Option<String>> {
     let path = store_dir(repo_root).join("refresh.stale");
     match std::fs::symlink_metadata(&path) {
-        Ok(_) => forge::bounded_file::read(&path, 8192)
+        Ok(_) => crate::bounded_file::read(&path, 8192)
             .map_err(|e| std::io::Error::other(format!("{e:#}")))
             .and_then(|bytes| {
                 String::from_utf8(bytes)
@@ -686,14 +686,6 @@ pub(crate) mod tests {
     /// wrong store directory (see `handlers.rs` for the same env-var-test
     /// convention; this module additionally needs the lock because more than
     /// one of its tests reads that same var indirectly through `store_dir`).
-    ///
-    /// `pub(crate)` (module and lock both) so that any other `#[path]`-included
-    /// test binary that pulls this file in (e.g.
-    /// `tests/bash_pretooluse_hooks_parity.rs`) and *also* mutates
-    /// `CRG_DATA_DIR` from its own top-level test can serialize against this
-    /// same lock instead of racing it with an unrelated `Mutex` of its own --
-    /// two different `Mutex` instances guarding the same env var provide no
-    /// mutual exclusion at all.
     pub(crate) static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     /// Local RAII temp directory (this crate avoids the `tempfile` crate; see
