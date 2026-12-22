@@ -295,23 +295,27 @@ fn bounded_with_spill(text: &str, cap: usize, cfg: &QuietConfig) -> String {
     utf8_lossy(bound(text.as_bytes(), cap, cfg))
 }
 
-/// `post_tool_quiet._bounded_read`: `file.content` bounded with a resume
-/// pointer instead of a spill -- the file is already on disk.
-fn bounded_read(content: &str, cap: usize) -> String {
+/// Bounds `file.content` of a Read that began at `start_line`: whole lines from
+/// the start, then where to resume. Nothing after the cut is kept, because Claude
+/// Code numbers the lines it is given in order. A first line longer than the limit
+/// is cut between characters.
+fn bounded_read(content: &str, cap: usize, start_line: usize) -> String {
     let data = content.as_bytes();
-    let (head, tail, elided, _) = split_head_tail(data, cap);
-    let cut = head.len();
-    let resume_line = head.iter().filter(|b| **b == b'\n').count() + 1;
-    let marker = format!(
-        "\n... [elided {} bytes at byte {} (line {}); read the rest with Read(offset={resume_line}, limit=...)] ...\n",
-        comma(elided),
-        comma(cut),
-        comma(resume_line),
-    );
-    let mut out = head;
-    out.extend_from_slice(marker.as_bytes());
-    out.extend_from_slice(&tail);
-    utf8_lossy(out)
+    let fits = head_bytes(data, cap.saturating_sub(MARKER_ROOM));
+    let whole_lines = fits.iter().rposition(|&b| b == b'\n').map(|i| &fits[..=i]);
+    let kept = whole_lines.unwrap_or(fits);
+    let next = start_line + kept.iter().filter(|&&b| b == b'\n').count();
+    let elided = comma(data.len() - kept.len());
+    let marker = match whole_lines {
+        Some(_) => format!(
+            "... [{elided} bytes from line {next} on not shown; continue with Read(offset={next})] ...\n"
+        ),
+        None => format!(
+            "\n... [{elided} bytes not shown: line {next} is longer than the limit; the next line is Read(offset={})] ...\n",
+            next + 1
+        ),
+    };
+    utf8_lossy([kept, marker.as_bytes()].concat())
 }
 
 /// Outcome of bounding a Read/Grep/MCP `tool_response`, mirroring
@@ -379,26 +383,32 @@ fn bound_tool_object(map: &Map<String, Value>, cap: usize, cfg: &QuietConfig) ->
             if content.len() <= cap {
                 return ToolOutcome::NoChange;
             }
+            let start_line = file_field.get("startLine").and_then(Value::as_u64);
+            let start_line = start_line.map_or(1, |n| n as usize);
             let mut new_file = file_field.clone();
             new_file.insert(
                 "content".to_string(),
-                Value::String(bounded_read(content, cap)),
+                Value::String(bounded_read(content, cap, start_line)),
             );
             let mut new_map = map.clone();
             new_map.insert("file".to_string(), Value::Object(new_file));
             return ToolOutcome::Updated(Value::Object(new_map));
         }
     }
-    if let Some(Value::String(text)) = map.get("text") {
-        if text.len() <= cap {
-            return ToolOutcome::NoChange;
+    // Grep answers with `content`, or with only `filenames` when it lists files.
+    for key in ["text", "content"] {
+        if let Some(Value::String(text)) = map.get(key) {
+            if text.len() <= cap {
+                return ToolOutcome::NoChange;
+            }
+            let mut new_map = map.clone();
+            let bounded = bounded_with_spill(text, cap, cfg);
+            new_map.insert(key.to_string(), Value::String(bounded));
+            return ToolOutcome::Updated(Value::Object(new_map));
         }
-        let mut new_map = map.clone();
-        new_map.insert(
-            "text".to_string(),
-            Value::String(bounded_with_spill(text, cap, cfg)),
-        );
-        return ToolOutcome::Updated(Value::Object(new_map));
+    }
+    if map.contains_key("filenames") {
+        return ToolOutcome::NoChange;
     }
     ToolOutcome::Unrecognized("dict")
 }
