@@ -390,9 +390,8 @@ Retention, exactly the design's "Storage" paragraph: daily files older than
 the window are retired. `session_rollup`/`agent_rollup` -- the aggregates --
 are archived first, one JSONL per calendar month under
 `<ledger_root>/archive/<year-month>.jsonl`, idempotently (a row already
-archived, keyed by `session_id`/`agent_name`, is skipped -- the same rule the
-day-file writer applies to superseded rows). Raw `turn_attribution`/
-`hook_rollup` day files are not worth keeping past the window they were
+archived from the same day is skipped; each row gains a `ledger_day` field).
+Raw `turn_attribution`/`hook_rollup` day files are not worth keeping past the window they were
 computed to support and are deleted without archiving. **Dry-run is the
 default**: it lists every archive and delete it would perform and touches
 nothing; `--apply` is the only way a file leaves the tree. Non-day filenames
