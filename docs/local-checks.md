@@ -31,8 +31,12 @@ dependencies; subsequent checks use `--offline --locked`.
 destination. The check runner uses `.git/forge-tools/native-install`, prepends
 its `bin` to `PATH`, and supplies `FORGE_BIN` and `FORGE_INSTALL_ROOT` to checks.
 `FORGE_CHECK_BIN` identifies the running check executable for resource admission.
-It neither installs nor discovers a Python environment. `PYO3_PYTHON` points to
-an intentionally invalid path so accidental binding activation fails visibly.
+`PYO3_PYTHON` points to an intentionally invalid path so accidental binding
+activation fails visibly. One step uses Python: `python-contracts` runs
+`make test-python-contracts`, which builds an environment from `uv.lock` and this
+checkout's crates under the Cargo target directory and never reads an installed
+one. It needs `uv`, Python 3.12 with its shared library, and, on the first run,
+network access.
 The installed-runtime tests start Forge with an empty executable search path
 and isolated home/configuration directories. They exercise native hook guards,
 AST analysis and provider configuration without a compiler or interpreter in
@@ -100,10 +104,9 @@ builds do not compile the embedded legacy contract registry. The optional native
 `contract-registry` feature enables it. `python` automatically enables that
 feature, preserving installed Python discovery, compiled fallback identities and
 missing-registry refusal. Registry parsing and refusal semantics are unchanged;
-no external asset loader or new fallback was added. Explicit Python compatibility
-features remain outside this native gate while their adapters are being retired;
-a native PASS does not attest those adapters. Existing ignored tests retain their
-stated prerequisites.
+no external asset loader or new fallback was added. The `python-compat-tests`
+targets run in the `python-contracts` step until their adapters are retired.
+Existing ignored tests retain their stated prerequisites.
 
 Receipts and step logs live under `.git/forge-checks/run-*/`. `forge verify`
 requires the latest attempt to have passed and rechecks log hashes, committed

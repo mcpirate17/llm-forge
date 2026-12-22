@@ -76,6 +76,13 @@ paths = ['^Cargo\.(toml|lock)$', '^native/conductor-native/', '^Makefile$', '^\.
 run = 'make test-contract-registry'
 timeout_s = 2400
 
+# The only step that runs Python: it builds an environment from uv.lock and this source.
+[[check]]
+name = "python-contracts"
+paths = ['^Cargo\.(toml|lock)$', '^native/', '^src/', '^pyproject\.toml$', '^uv\.lock$', '^candidate_policy\.toml$', '^Makefile$', '^\.forge/']
+run = 'make test-python-contracts'
+timeout_s = 2400
+
 [[check]]
 name = "rust-slop-format"
 paths = ['^native/slop-core/', '^\.forge/']
