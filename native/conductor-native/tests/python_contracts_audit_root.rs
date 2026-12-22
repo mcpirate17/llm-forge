@@ -1,29 +1,19 @@
 #![cfg(feature = "python-compat-tests")]
 //! Rust-owned assertions for Git audit-root resolution and provenance output.
 
+#[path = "python_contracts/git_fixture_support.rs"]
+#[allow(dead_code)]
+mod git_fixture_support;
 #[path = "python_contracts/support.rs"]
 #[allow(dead_code)]
 mod support;
 
+use git_fixture_support::git;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use std::fs;
 use std::path::Path;
-use std::process::Command;
 use support::{assert_error, module, path, text, AttrPatch, Case};
-
-fn git(repo: &Path, args: &[&str]) {
-    let output = Command::new("git")
-        .args(args)
-        .current_dir(repo)
-        .output()
-        .expect("run fixture git command");
-    assert!(
-        output.status.success(),
-        "git {args:?}: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
 
 fn init_repo(case: &Case, name: &str) -> std::path::PathBuf {
     let repo = case.mkdir(name);

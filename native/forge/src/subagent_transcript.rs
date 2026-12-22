@@ -26,12 +26,9 @@ pub fn derive(payload: &Value) -> Option<PathBuf> {
     {
         return Some(PathBuf::from(explicit));
     }
-    let agent_id = payload.get("agent_id").and_then(Value::as_str)?;
-    if agent_id.is_empty() {
-        return None;
-    }
+    let agent_id = agent_id(payload)?;
     let transcript_path = payload.get("transcript_path").and_then(Value::as_str)?;
-    let session_id = payload.get("session_id").and_then(Value::as_str)?;
+    let session_id = path_id(payload, "session_id")?;
     let dir = Path::new(transcript_path).parent()?;
     Some(
         dir.join(session_id)
@@ -42,12 +39,21 @@ pub fn derive(payload: &Value) -> Option<PathBuf> {
 
 /// The non-empty `agent_id` a payload names, or `None` -- the fast-path
 /// check every caller runs before doing any file I/O at all (item 2's
-/// "payload without `agent_id` adds zero work").
+/// "payload without `agent_id` adds zero work"). The id is also safe to use
+/// as a file name; every path built from it must take it from here.
 pub fn agent_id(payload: &Value) -> Option<&str> {
-    payload
-        .get("agent_id")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
+    path_id(payload, "agent_id")
+}
+
+fn path_id<'a>(payload: &'a Value, field: &str) -> Option<&'a str> {
+    let id = payload.get(field)?.as_str().filter(|s| !s.is_empty())?;
+    if forge::task_store::validate_id(id).is_err() {
+        eprintln!(
+            "forge: ignoring hook payload {field} {id:?}: not 1..128 ASCII letters, digits, '-' or '_'"
+        );
+        return None;
+    }
+    Some(id)
 }
 
 #[cfg(test)]
@@ -67,6 +73,24 @@ mod tests {
         let payload = json!({"agent_id": ""});
         assert!(agent_id(&payload).is_none());
         assert!(derive(&payload).is_none());
+    }
+
+    #[test]
+    fn an_id_that_could_leave_its_folder_is_refused() {
+        for bad in [
+            "..",
+            "../x",
+            "a/b",
+            "/etc/x",
+            "a\0b",
+            "a.b",
+            &"a".repeat(129),
+        ] {
+            assert!(agent_id(&json!({"agent_id": bad})).is_none(), "{bad:?}");
+            let payload =
+                json!({"agent_id": "a1", "session_id": bad, "transcript_path": "/x/s.jsonl"});
+            assert!(derive(&payload).is_none(), "{bad:?}");
+        }
     }
 
     #[test]

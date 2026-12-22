@@ -185,24 +185,11 @@ fn malformed_extra_suffixes_are_refused() {
 #[test]
 fn a_failed_snapshot_removes_its_own_directory() {
     let dir = tempfile::tempdir().unwrap();
-    let before = snapshot_roots();
-    let error = Snapshot::create(dir.path()).unwrap_err();
+    // Its own parent: other tests keep snapshots in the shared temp directory.
+    let parent = tempfile::tempdir().unwrap();
+    let error = Snapshot::create_in(parent.path(), dir.path()).unwrap_err();
     assert!(error.starts_with("snapshot preparation"), "{error}");
-    assert!(snapshot_roots().is_subset(&before));
-}
-
-fn snapshot_roots() -> BTreeSet<PathBuf> {
-    fs::read_dir(env::temp_dir())
-        .unwrap()
-        .filter_map(Result::ok)
-        .filter(|entry| {
-            entry
-                .file_name()
-                .to_string_lossy()
-                .starts_with("llm-orchestrator-snapshot-")
-        })
-        .map(|entry| entry.path())
-        .collect()
+    assert_eq!(fs::read_dir(parent.path()).unwrap().count(), 0);
 }
 
 #[test]

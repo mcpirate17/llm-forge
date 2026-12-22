@@ -155,3 +155,5 @@ native/conductor-native/tests/python_contracts/support.rs	python_contracts_mutat
 native/conductor-native/tests/python_contracts/git_fixture_support.rs	python_contracts_candidate_review_flow_a
 native/conductor-native/tests/python_contracts/git_fixture_support.rs	python_contracts_candidate_review_flow_b
 native/conductor-native/tests/python_contracts/git_fixture_support.rs	python_contracts_candidate_runtime_a
+native/conductor-native/tests/python_contracts/git_fixture_support.rs	python_contracts_audit_root
+native/conductor-native/tests/python_contracts/git_fixture_support.rs	python_contracts_dead_tests
