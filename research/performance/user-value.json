@@ -1,0 +1,111 @@
+{
+  "schema": "forge-user-value-v1",
+  "source_commit": "2a3968fb8ca9e04e300738d12535cea28c96d36b",
+  "forge": "forge 0.8.21 (git 2a3968f)",
+  "load_average": "0.43",
+  "hook_delay": [
+    {
+      "event": "PreToolUse",
+      "call": "read",
+      "samples": 200,
+      "median_ms": 1.4,
+      "p95_ms": 1.5
+    },
+    {
+      "event": "PreToolUse",
+      "call": "shell",
+      "samples": 200,
+      "median_ms": 2.2,
+      "p95_ms": 2.3
+    },
+    {
+      "event": "PreToolUse",
+      "call": "edit",
+      "samples": 200,
+      "median_ms": 1.4,
+      "p95_ms": 1.5
+    },
+    {
+      "event": "PostToolUse",
+      "call": "shell",
+      "samples": 200,
+      "median_ms": 1.5,
+      "p95_ms": 1.7
+    },
+    {
+      "event": "PostToolUse",
+      "call": "shell with 200 kB of output",
+      "samples": 200,
+      "median_ms": 2.6,
+      "p95_ms": 2.8
+    }
+  ],
+  "code_views": [
+    {
+      "min_bytes": 1,
+      "files": 100,
+      "below_bytes": 2000,
+      "context": {
+        "percent_of_file": 53.0,
+        "not_smaller_than_file": 21,
+        "failed": 0
+      },
+      "fold": {
+        "percent_of_file": 50.0,
+        "not_smaller_than_file": 20,
+        "failed": 0
+      }
+    },
+    {
+      "min_bytes": 2000,
+      "files": 564,
+      "below_bytes": 8000,
+      "context": {
+        "percent_of_file": 27.0,
+        "not_smaller_than_file": 1,
+        "failed": 0
+      },
+      "fold": {
+        "percent_of_file": 29.0,
+        "not_smaller_than_file": 1,
+        "failed": 0
+      }
+    },
+    {
+      "min_bytes": 8000,
+      "files": 583,
+      "below_bytes": 20000,
+      "context": {
+        "percent_of_file": 20.0,
+        "not_smaller_than_file": 1,
+        "failed": 0
+      },
+      "fold": {
+        "percent_of_file": 23.0,
+        "not_smaller_than_file": 1,
+        "failed": 0
+      }
+    },
+    {
+      "min_bytes": 20000,
+      "files": 166,
+      "context": {
+        "percent_of_file": 20.0,
+        "not_smaller_than_file": 0,
+        "failed": 0
+      },
+      "fold": {
+        "percent_of_file": 24.0,
+        "not_smaller_than_file": 1,
+        "failed": 0
+      }
+    }
+  ],
+  "bash_output_trimming": {
+    "bash_results": 655,
+    "trimmed": 154,
+    "bytes": 3556557,
+    "bytes_after_trimming": 1975185,
+    "percent_removed": 44.0
+  }
+}
