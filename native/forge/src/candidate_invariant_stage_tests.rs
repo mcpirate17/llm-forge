@@ -167,7 +167,7 @@ async fn run(
     (report, artifact)
 }
 #[tokio::test(flavor = "current_thread")]
-#[ignore = "requires explicit delegated cgroup, Forge, PyTorch environment and native probe"]
+#[ignore = "requires delegated cgroup, FORGE_TEST_BIN, FORGE_TEST_PYTHON with PyTorch, FORGE_TEST_PYTEST, FORGE_TEST_COVERAGE, FORGE_TEST_TORCH_PIN and FORGE_TEST_INVARIANT_PROBE"]
 async fn real_invariant_stages_require_proc_and_capture_owned_evidence() {
     let tools = Tools::load();
     let f = Fixture::new();
