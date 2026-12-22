@@ -1,8 +1,9 @@
 //! Pure Rust contract for host path selection and repository discovery.
 
 use conductor_native::project_paths::{
-    enclosing_repo, host_root, integration_branch, package_tree_root, relative, resolve,
-    retired_integration_branches, worktree_patterns,
+    complexity_paths, duplicate_body_paths, enclosing_repo, gpu_reserved_paths, host_root,
+    integration_branch, package_tree_root, relative, resolve, retired_integration_branches,
+    worktree_patterns,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -167,6 +168,45 @@ fn branch_and_worktree_history_resolve_from_host() {
     );
     case.write("[tool.conductor]\nworktree_patterns = '/tmp/x'\n");
     assert!(worktree_patterns(case.root())
+        .unwrap_err()
+        .contains("list of strings"));
+}
+
+#[test]
+fn scan_paths_come_from_configuration_or_the_folders_git_tracks() {
+    let case = Case::new();
+    let root = case.root();
+    assert!(complexity_paths(root)
+        .unwrap_err()
+        .contains("set complexity_paths"));
+    let repository = git2::Repository::init(root).unwrap();
+    for path in ["app/deep/a.py", "setup.py", "web/index.js", "scratch/b.py"] {
+        let path = root.join(path);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, "").unwrap();
+    }
+    let mut index = repository.index().unwrap();
+    for path in ["app/deep/a.py", "setup.py", "web/index.js"] {
+        index.add_path(Path::new(path)).unwrap();
+    }
+    index.write().unwrap();
+    assert_eq!(complexity_paths(root).unwrap(), ["app", "setup.py"]);
+    assert_eq!(complexity_paths(&root.join("app")).unwrap(), ["deep"]);
+    assert_eq!(duplicate_body_paths(root).unwrap(), None);
+    assert_eq!(gpu_reserved_paths(root).unwrap(), None);
+
+    case.write("[tool.conductor]\ncomplexity_paths = ['./app/', 'web']\nduplicate_body_paths = ['app']\ngpu_reserved_paths = []\n");
+    assert_eq!(complexity_paths(root).unwrap(), ["app", "web"]);
+    assert_eq!(duplicate_body_paths(root).unwrap().unwrap(), ["app"]);
+    assert!(gpu_reserved_paths(root).unwrap().unwrap().is_empty());
+    case.write("[tool.conductor]\ncomplexity_paths = []\nduplicate_body_paths = ['../x']\ngpu_reserved_paths = 'app'\n");
+    assert!(complexity_paths(root)
+        .unwrap_err()
+        .contains("must not be empty"));
+    assert!(duplicate_body_paths(root)
+        .unwrap_err()
+        .contains("repo-root-relative"));
+    assert!(gpu_reserved_paths(root)
         .unwrap_err()
         .contains("list of strings"));
 }

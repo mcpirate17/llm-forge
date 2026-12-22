@@ -41,6 +41,22 @@ fn create(root: &Path, owner: &str, path: &str) -> anyhow::Result<ownership::Own
 }
 
 #[test]
+fn creation_refuses_whole_top_level_folders_of_any_project() {
+    let repo = Repo::new();
+    fs::create_dir_all(repo.0.join("app/api")).unwrap();
+    fs::write(repo.0.join("Makefile"), "").unwrap();
+    for path in ["app", "./app/", ".github"] {
+        let error = repo.create("lane-a", path).unwrap_err().to_string();
+        assert!(error.contains("narrow and repository-relative"), "{error}");
+        // The claim is judged against the checkout, not the folder it was made from.
+        assert!(create(&repo.0.join("app"), "lane-a", path).is_err());
+    }
+    for path in ["app/api", "Makefile", "not_there_yet"] {
+        repo.create("lane-a", path).unwrap();
+    }
+}
+
+#[test]
 fn concurrent_overlapping_claims_have_one_winner() {
     let repo = Repo::new();
     let barrier = Arc::new(Barrier::new(2));
@@ -95,7 +111,7 @@ fn shared_lock_timeout_invalid_paths_and_linked_checkout() {
     let lock = lifecycle::acquire(&repo.0, Duration::ZERO).unwrap();
     assert!(lifecycle::acquire(&repo.0, Duration::from_millis(30)).is_err());
     drop(lock);
-    for path in ["../other", "conductor", "src/*", "/etc/passwd", "src/a,b"] {
+    for path in ["../other", ".github", "src/*", "/etc/passwd", "src/a,b"] {
         assert!(repo.create("lane-a", path).is_err(), "{path}");
     }
     let gitdir = repo.0.join(".git/worktrees/linked");

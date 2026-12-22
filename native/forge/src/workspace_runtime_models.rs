@@ -103,6 +103,8 @@ fn listener_owned(port: u16, pid: u32) -> Result<u64> {
 fn gpu_preflight(root: &Path, smi: &Path, port: u16) -> Result<Value> {
     forge::repository::checkout_of_checked(root)?
         .context("GPU preflight requires a Git checkout")?;
+    let reserved =
+        conductor_native::project_paths::gpu_reserved_paths(root).map_err(anyhow::Error::msg)?;
     let (claims, _) = forge::ownership::load_claims(root)?;
     let now = forge::instant::now();
     let mut active = Vec::new();
@@ -125,7 +127,7 @@ fn gpu_preflight(root: &Path, smi: &Path, port: u16) -> Result<Value> {
     let (loaded, _) = ps(port)?;
     dispatch(
         "gpu_preflight",
-        &json!({"claims":active,"processes":processes,"ollama_ps":loaded}),
+        &json!({"claims":active,"processes":processes,"ollama_ps":loaded,"reserved_paths":reserved}),
     )
 }
 fn check_server_identity(port: u16, pid: u32, started: u64) -> Result<()> {

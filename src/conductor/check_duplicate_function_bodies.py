@@ -10,10 +10,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from conductor._native import duplicate_body_fingerprints_native
-from conductor.project_paths import host_root
+from conductor.project_paths import duplicate_body_paths, host_root
 
 ROOT = host_root()
-ROOTS = ("research", "aria_core", "aria_designer", "component_fab")
 SKIP_PARTS = {"tests", "test", ".venv", "node_modules", "__pycache__", "migrations"}
 
 
@@ -34,7 +33,7 @@ def _skip(path: str) -> bool:
 
 
 def _tracked_python_files(ref: str) -> list[str]:
-    proc = _git(["ls-tree", "-r", "--name-only", ref, "--", *ROOTS])
+    proc = _git(["ls-tree", "-r", "--name-only", ref, "--", *duplicate_body_paths(ROOT)])
     if proc.returncode != 0:
         detail = proc.stderr.decode("utf-8", "replace").strip()
         raise RuntimeError(f"git ls-tree failed: {detail or proc.returncode}")
@@ -62,7 +61,7 @@ def _changed_python_files(base_ref: str | None = None) -> list[str]:
             "--diff-filter=ACMRD",
             "-z",
             "--",
-            *ROOTS,
+            *duplicate_body_paths(ROOT),
         ]
     )
     proc = _git(args)

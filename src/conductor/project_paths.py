@@ -513,6 +513,16 @@ def worktree_patterns(root: Path | str) -> tuple[str, ...]:
     return tuple(patterns)
 
 
+def duplicate_body_paths(root: Path | str) -> tuple[str, ...]:
+    """Paths the duplicate-body check is limited to; empty means every tracked file."""
+    from conductor._native import project_paths_duplicate_body_paths_native
+
+    try:
+        return tuple(project_paths_duplicate_body_paths_native(str(root)) or ())
+    except RuntimeError as exc:
+        _raise_native_error(exc)
+
+
 def integration_branches(root: Path | str) -> tuple[str, ...]:
     """Every name that counts as the integration line: current, then retired."""
     return (integration_branch(root), *retired_integration_branches(root))

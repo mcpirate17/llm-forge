@@ -6,7 +6,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 const INVENTORY_LIMIT: usize = 4096;
 
@@ -18,18 +18,38 @@ fn parent(path: &Path) -> &Path {
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."))
 }
-fn validate(file: &File, private: bool) -> io::Result<()> {
-    let meta = file.metadata()?;
-    if !meta.is_file()
-        || meta.uid() != unsafe { libc::geteuid() }
-        || meta.nlink() != 1
-        || meta.mode() & if private { 0o077 } else { 0o022 } != 0
-    {
-        return Err(invalid(
-            "telemetry file must be owned, regular, singly linked and appropriately private",
-        ));
+/// Why Forge refuses to use this file, with the command that fixes a wrong mode.
+fn refusal(meta: &fs::Metadata, private: bool) -> Option<String> {
+    let mode = meta.mode() & 0o7777;
+    let (forbidden, fix) = if private {
+        (0o077, "chmod go-rwx")
+    } else {
+        (0o022, "chmod go-w")
+    };
+    if !meta.is_file() {
+        Some("it is not a regular file; move it aside".into())
+    } else if meta.uid() != unsafe { libc::geteuid() } {
+        Some(format!("it belongs to user {}; move it aside", meta.uid()))
+    } else if meta.nlink() != 1 {
+        Some(format!("it has {} hard links; move it aside", meta.nlink()))
+    } else if mode & forbidden != 0 {
+        Some(format!(
+            "mode {mode:03o} gives other users access; run `{fix}` on it"
+        ))
+    } else {
+        None
     }
-    Ok(())
+}
+fn check(path: &Path, meta: &fs::Metadata, private: bool) -> io::Result<()> {
+    match refusal(meta, private) {
+        Some(reason) => Err(invalid(&format!("{}: {reason}", path.display()))),
+        None => Ok(()),
+    }
+}
+fn lock_path(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(".lock");
+    PathBuf::from(name)
 }
 struct Lease(File);
 impl Drop for Lease {
@@ -40,8 +60,7 @@ impl Drop for Lease {
     }
 }
 fn lock(path: &Path) -> io::Result<Lease> {
-    let mut name = path.as_os_str().to_os_string();
-    name.push(".lock");
+    let path = lock_path(path);
     let file = OpenOptions::new()
         .read(true)
         .write(true)
@@ -49,8 +68,8 @@ fn lock(path: &Path) -> io::Result<Lease> {
         .truncate(false)
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
-        .open(PathBuf::from(name))?;
-    validate(&file, true)?;
+        .open(&path)?;
+    check(&path, &file.metadata()?, true)?;
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
         if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
@@ -76,7 +95,7 @@ fn open_log(path: &Path) -> io::Result<File> {
         .mode(0o600)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
         .open(path)?;
-    validate(&file, false)?;
+    check(path, &file.metadata()?, false)?;
     Ok(file)
 }
 fn prefix(path: &Path) -> io::Result<String> {
@@ -100,7 +119,8 @@ fn rotation_name_matches(name: &str, prefix: &str) -> bool {
             .bytes()
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
-fn prune(path: &Path, keep: usize) -> io::Result<()> {
+/// Rotated logs beside `path`, each one checked as safe to delete.
+fn rotated(path: &Path) -> io::Result<Vec<(SystemTime, PathBuf)>> {
     let prefix = prefix(path)?;
     let mut found = Vec::new();
     for (count, entry) in fs::read_dir(parent(path))?.enumerate() {
@@ -116,15 +136,13 @@ fn prune(path: &Path, keep: usize) -> io::Result<()> {
             continue;
         }
         let metadata = fs::symlink_metadata(entry.path())?;
-        if !metadata.is_file()
-            || metadata.uid() != unsafe { libc::geteuid() }
-            || metadata.nlink() != 1
-            || metadata.mode() & 0o022 != 0
-        {
-            return Err(invalid("unsafe telemetry rotation entry"));
-        }
+        check(&entry.path(), &metadata, false)?;
         found.push((metadata.modified()?, entry.path()));
     }
+    Ok(found)
+}
+fn prune(path: &Path, keep: usize) -> io::Result<()> {
+    let mut found = rotated(path)?;
     found.sort();
     let remove = found.len().saturating_sub(keep);
     for (_, stale) in found.into_iter().take(remove) {
@@ -155,6 +173,38 @@ fn rotate(path: &Path) -> io::Result<()> {
         return Err(io::Error::last_os_error());
     }
     Ok(())
+}
+/// Whether `record` would accept the files as they are now. Nothing is created,
+/// written or locked. `Ok(false)` means no log exists yet.
+pub(super) fn inspect(path: &Path) -> io::Result<bool> {
+    let folder = parent(path);
+    if !folder.try_exists()? {
+        return Ok(false);
+    }
+    let name = CString::new(folder.as_os_str().as_bytes())
+        .map_err(|_| invalid("telemetry path contains NUL"))?;
+    if unsafe { libc::access(name.as_ptr(), libc::W_OK | libc::X_OK) } != 0 {
+        let error = io::Error::last_os_error();
+        return Err(invalid(&format!("{}: {error}", folder.display())));
+    }
+    let mut exists = false;
+    for (file, private) in [(lock_path(path), true), (path.to_owned(), false)] {
+        let meta = match fs::symlink_metadata(&file) {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error),
+        };
+        check(&file, &meta, private)?;
+        if meta.mode() & 0o200 == 0 {
+            return Err(invalid(&format!(
+                "{}: it is read-only; run `chmod u+w` on it",
+                file.display()
+            )));
+        }
+        exists |= !private;
+    }
+    rotated(path)?;
+    Ok(exists)
 }
 pub(super) fn record(path: &Path, encoded: &[u8], max_bytes: u64, keep: usize) -> io::Result<()> {
     if encoded.len() as u64 > max_bytes {
@@ -214,6 +264,57 @@ mod tests {
         assert!(record(&path, b"this record exceeds", 3, 5).is_err());
         assert!(!path.exists());
         assert_eq!(fs::read(&sentinel).unwrap(), b"original");
+    }
+
+    #[test]
+    fn inspection_agrees_with_the_writer_and_names_file_and_fix() {
+        let dir = Scratch::new();
+        let path = dir.0.join("logs/events.jsonl");
+        assert!(!inspect(&path).unwrap());
+        assert!(!dir.0.join("logs").exists(), "inspection must not create");
+        record(&path, b"x\n", 16, 5).unwrap();
+        assert!(inspect(&path).unwrap());
+        let rotated =
+            path.with_file_name(format!("events.jsonl.forge-rotation-1-{}", "a".repeat(32)));
+        fs::write(&rotated, b"old").unwrap();
+        fs::set_permissions(&rotated, fs::Permissions::from_mode(0o644)).unwrap();
+        for (file, bad, good, fix) in [
+            (
+                path.clone(),
+                0o664,
+                0o600,
+                "mode 664 gives other users access; run `chmod go-w`",
+            ),
+            (
+                lock_path(&path),
+                0o640,
+                0o600,
+                "mode 640 gives other users access; run `chmod go-rwx`",
+            ),
+            (rotated.clone(), 0o622, 0o644, "run `chmod go-w`"),
+        ] {
+            fs::set_permissions(&file, fs::Permissions::from_mode(bad)).unwrap();
+            let seen = inspect(&path).unwrap_err().to_string();
+            assert!(seen.contains(fix), "{seen}");
+            assert!(seen.contains(file.to_str().unwrap()), "{seen}");
+            // One byte of budget forces the rotation that reads the older logs.
+            let refused = record(&path, b"y\n", 2, 5).unwrap_err().to_string();
+            assert_eq!(refused, seen);
+            fs::set_permissions(&file, fs::Permissions::from_mode(good)).unwrap();
+            assert!(inspect(&path).unwrap());
+        }
+        assert_eq!(fs::read(&path).unwrap(), b"x\n");
+        fs::hard_link(&path, dir.0.join("second")).unwrap();
+        assert!(inspect(&path)
+            .unwrap_err()
+            .to_string()
+            .contains("2 hard links"));
+        fs::remove_file(&path).unwrap();
+        symlink(dir.0.join("second"), &path).unwrap();
+        assert!(inspect(&path)
+            .unwrap_err()
+            .to_string()
+            .contains("not a regular file"));
     }
 
     #[test]

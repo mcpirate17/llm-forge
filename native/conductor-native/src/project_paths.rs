@@ -338,6 +338,10 @@ pub fn validate_config(config: &ProjectConfig) -> Result<(), String> {
     for key in ["retired_integration_branches", "worktree_patterns"] {
         config_list(config, key)?;
     }
+    for key in SCAN_PATH_KEYS {
+        config_scan_paths(config, key)?;
+    }
+    config_paths(config, GPU_RESERVED_PATHS)?;
     Ok(())
 }
 
@@ -366,6 +370,82 @@ pub fn worktree_patterns(root: &Path) -> Result<Vec<String>, String> {
             r"/home/\w+/Projects/LLM[\w.-]*".to_owned(),
         ]
     }))
+}
+
+const COMPLEXITY_PATHS: &str = "complexity_paths";
+const DUPLICATE_BODY_PATHS: &str = "duplicate_body_paths";
+const GPU_RESERVED_PATHS: &str = "gpu_reserved_paths";
+const SCAN_PATH_KEYS: [&str; 2] = [COMPLEXITY_PATHS, DUPLICATE_BODY_PATHS];
+
+fn config_paths(config: &ProjectConfig, key: &str) -> Result<Option<Vec<String>>, String> {
+    let label = config.label(key);
+    config_list(config, key)?
+        .map(|paths| paths.iter().map(|path| relative(path, &label)).collect())
+        .transpose()
+}
+
+/// A scan of no folders would report success without reading anything.
+fn config_scan_paths(config: &ProjectConfig, key: &str) -> Result<Option<Vec<String>>, String> {
+    let paths = config_paths(config, key)?;
+    if paths.as_ref().is_some_and(Vec::is_empty) {
+        return Err(format!("{} must not be empty", config.label(key)));
+    }
+    Ok(paths)
+}
+
+/// What the complexity scan covers: the configured paths, else every top-level
+/// entry that holds a Python file Git tracks.
+pub fn complexity_paths(root: &Path) -> Result<Vec<String>, String> {
+    match config_scan_paths(&project_config::load(root)?, COMPLEXITY_PATHS)? {
+        Some(paths) => Ok(paths),
+        None => tracked_python_entries(root).map_err(|error| {
+            format!(
+                "cannot list the Python files Git tracks in {}: {error}; \
+                 pass --path or set {COMPLEXITY_PATHS} in forge.toml",
+                root.display()
+            )
+        }),
+    }
+}
+
+/// Paths the duplicate-body check is limited to; `None` means every tracked file.
+pub fn duplicate_body_paths(root: &Path) -> Result<Option<Vec<String>>, String> {
+    config_scan_paths(&project_config::load(root)?, DUPLICATE_BODY_PATHS)
+}
+
+/// Paths whose claims can reserve the GPU; `None` means any path.
+pub fn gpu_reserved_paths(root: &Path) -> Result<Option<Vec<String>>, String> {
+    config_paths(&project_config::load(root)?, GPU_RESERVED_PATHS)
+}
+
+fn tracked_python_entries(root: &Path) -> Result<Vec<String>, String> {
+    let text = |error: git2::Error| error.message().to_owned();
+    let repository = git2::Repository::discover(root).map_err(text)?;
+    let checkout = repository
+        .workdir()
+        .ok_or("the repository has no working tree")?
+        .canonicalize()
+        .map_err(|error| error.to_string())?;
+    let host = root.canonicalize().map_err(|error| error.to_string())?;
+    let inside = host
+        .strip_prefix(&checkout)
+        .map_err(|error| error.to_string())?;
+    let mut entries = std::collections::BTreeSet::new();
+    for entry in repository.index().map_err(text)?.iter() {
+        if !entry.path.ends_with(b".py") {
+            continue;
+        }
+        let path = std::str::from_utf8(&entry.path)
+            .map_err(|_| "a tracked Python path is not UTF-8".to_owned())?;
+        if let Some(Component::Normal(first)) = Path::new(path)
+            .strip_prefix(inside)
+            .ok()
+            .and_then(|path| path.components().next())
+        {
+            entries.insert(first.to_string_lossy().into_owned());
+        }
+    }
+    Ok(entries.into_iter().collect())
 }
 
 /// The filesystem root itself is never considered a repository.
@@ -488,6 +568,11 @@ mod python {
     }
 
     #[pyfunction]
+    fn project_paths_duplicate_body_paths_native(root: &str) -> PyResult<Option<Vec<String>>> {
+        duplicate_body_paths(Path::new(root)).map_err(py_error)
+    }
+
+    #[pyfunction]
     fn project_paths_enclosing_repo_native(start: &str) -> Option<String> {
         enclosing_repo(Path::new(start)).map(|path| path.to_string_lossy().into_owned())
     }
@@ -520,6 +605,10 @@ mod python {
         )?)?;
         module.add_function(wrap_pyfunction!(
             project_paths_worktree_patterns_native,
+            module
+        )?)?;
+        module.add_function(wrap_pyfunction!(
+            project_paths_duplicate_body_paths_native,
             module
         )?)?;
         module.add_function(wrap_pyfunction!(

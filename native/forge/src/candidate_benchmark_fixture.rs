@@ -229,7 +229,7 @@ fn admit_generated_paths(
             repo,
             captured,
             &mut reserved,
-            &format!("benchmark_fixture/obsolete_{n:04}.txt"),
+            &format!("benchmark_fixture/files/obsolete_{n:04}.txt"),
         )?;
     }
     for scenario in selected {
@@ -252,7 +252,7 @@ fn admit_generated_paths(
                         repo,
                         captured,
                         &mut reserved,
-                        &format!("benchmark_fixture/renamed_{n:04}.txt"),
+                        &format!("benchmark_fixture/files/renamed_{n:04}.txt"),
                     )?;
                 }
             }
@@ -278,7 +278,7 @@ fn baseline(
         insert(
             repo,
             &mut index,
-            &format!("benchmark_fixture/obsolete_{n:04}.txt"),
+            &format!("benchmark_fixture/files/obsolete_{n:04}.txt"),
             b"retained benchmark fixture\n",
         )?;
     }
@@ -364,13 +364,13 @@ pub(crate) fn scenario_index(
         }
         "large-delete-rename" => {
             for n in 0..500 {
-                let old = format!("benchmark_fixture/obsolete_{n:04}.txt");
+                let old = format!("benchmark_fixture/files/obsolete_{n:04}.txt");
                 index.remove_path(Path::new(&old))?;
                 if n >= 250 {
                     insert(
                         repo,
                         &mut index,
-                        &format!("benchmark_fixture/renamed_{n:04}.txt"),
+                        &format!("benchmark_fixture/files/renamed_{n:04}.txt"),
                         b"retained benchmark fixture\n",
                     )?;
                 }

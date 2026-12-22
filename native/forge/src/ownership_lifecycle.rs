@@ -146,6 +146,11 @@ pub fn create(repo: &Path, request: Create<'_>) -> Result<OwnershipClaim> {
         .into_iter()
         .collect();
     ensure!(!paths.is_empty(), "at least one exact path is required");
+    let (checkout, _) = crate::repository::checkout_of_checked(repo)?
+        .context("ownership claims require a Git checkout")?;
+    for path in &paths {
+        ownership::refuse_whole_folder(&checkout, path)?;
+    }
     let _lease = acquire(repo, Duration::from_secs(30))?;
     let now = instant::now();
     let (claims, _) = ownership::load_claims(repo)?;

@@ -1,7 +1,8 @@
-//! Verify native settings, installed binary versions, ledger storage, embedded
-//! policy and a real bounded hook roundtrip. No interpreter probe is required.
+//! Verify native settings, installed binary versions, ledger storage, the
+//! telemetry log, embedded policy and a real bounded hook roundtrip. No
+//! interpreter probe is required.
 
-use crate::{hooks_install, ledger, route};
+use crate::{context_telemetry, hooks_install, ledger, route};
 use anyhow::{Context, Result};
 use clap::Args;
 use serde_json::{json, Value};
@@ -77,6 +78,7 @@ pub fn run(args: &DoctorArgs) -> Result<u8> {
         settings,
         check_binaries(&entries),
         check_ledger(),
+        check_telemetry(),
         check_policy(),
         check_roundtrip(&self_path, host),
     ];
@@ -263,6 +265,31 @@ fn check_ledger() -> Check {
             root.display()
         ),
     )
+}
+
+// ── telemetry ─────────────────────────────────────────────────────────────
+
+/// Hooks only warn on stderr when they refuse this log, and the roundtrip below
+/// runs with it switched off, so nothing else here would notice.
+fn check_telemetry() -> Check {
+    match context_telemetry::telemetry_path() {
+        Ok(path) => telemetry_check(&path),
+        Err(error) => Check::fail("telemetry", error.to_string()),
+    }
+}
+
+fn telemetry_check(path: &Path) -> Check {
+    match context_telemetry::inspect(path) {
+        Ok(true) => Check::pass("telemetry", format!("{} accepts records", path.display())),
+        Ok(false) => Check::pass(
+            "telemetry",
+            format!(
+                "{} does not exist yet; the first record creates it",
+                path.display()
+            ),
+        ),
+        Err(error) => Check::fail("telemetry", format!("hooks record nothing: {error}")),
+    }
 }
 
 // ── policy ────────────────────────────────────────────────────────────────
