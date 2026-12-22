@@ -164,7 +164,18 @@ def default_hook_dirs(package_dir: Path) -> list[Path]:
         root / "tooling" / "hooks",
         root.parent / "hooks",
     )
-    return [d for d in candidates if d.is_dir()]
+    return [d for d in candidates if _holds_a_file(d)]
+
+
+def _holds_a_file(directory: Path) -> bool:
+    """True when a file sits under ``directory`` outside ``__pycache__``.
+
+    A retired hook tree leaves empty folders and bytecode behind; neither is a hook.
+    """
+    return any(
+        path.is_file() and "__pycache__" not in path.relative_to(directory).parts
+        for path in directory.rglob("*")
+    )
 
 
 def check_hook_literals(
