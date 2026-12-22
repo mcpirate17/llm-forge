@@ -1,11 +1,10 @@
-//! The outcome join (Phase 3 step 3, item 3; `docs/design/cost_ledger.md`
-//! section 5): per `task_dispatch` row, did the dispatch's session actually
+//! The outcome join: per `task_dispatch` row, did the dispatch's session actually
 //! land, did it need a higher-tier follow-up commit before it did, and did
-//! its PR's first push go red on CI. `gh` is not available to Rust, so this
+//! its PR's first push go red on CI. This module runs neither `gh` nor git; it
 //! reads a cached JSON `ledger/ci_history/<owner>_<repo>.json` (schema
-//! below, also documented in `docs/ledger.md`) rather than shelling out --
-//! the fetcher that populates that file is a separate, GLM-owned slice
-//! (`docs/ledger.md` "ci_history fetcher, not yet built").
+//! below, also documented in `docs/ledger.md`). The file is written by
+//! `python -m conductor.ci_history_fetch`, run explicitly; `forge ledger`
+//! never runs it.
 //!
 //! **Absent file -> all three fields `null`, never `false`**: this module
 //! either has the full picture (the cache exists) or it says so honestly by
@@ -305,7 +304,7 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
-    /// The frozen fixture the brief asks for: one PR that needed a
+    /// The frozen fixture: one PR that needed a
     /// higher-tier follow-up (glm -> llm-b0) and went red on first push,
     /// one clean single-commit PR, and one PR the cache does not cover yet.
     const FIXTURE_JSON: &str = r#"{

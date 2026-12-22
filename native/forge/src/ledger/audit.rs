@@ -1,23 +1,19 @@
-//! `forge ledger audit`: design step 5 (`docs/design/cost_ledger.md`
-//! section 4, section 6 step 5). Computes the five budget-ratchet metrics
+//! `forge ledger audit`: computes the five budget-ratchet metrics
 //! over a trailing window of `hook_rollup`/`session_rollup`/`agent_rollup`/
 //! `task_dispatch` day files and compares them to a recorded baseline
 //! receipt, in the same held/not-passed idiom `mutation_patch_audit.py`
 //! already uses for a generated campaign: `RATCHET_HELD` is a real status,
-//! never rounded up to `PASS`. Phase 3 step 4 (`docs/roadmap.md`) added the
-//! last two, `cap_breach_rate` and `cheap_tier_rework_rate`, on top of the
-//! original three (`median_hook_ms`, `resend_bytes_per_session`,
-//! `tokens_per_landed_pr`) from step 3.
+//! never rounded up to `PASS`. The five metrics are `median_hook_ms`,
+//! `resend_bytes_per_session`, `tokens_per_landed_pr`, `cap_breach_rate`
+//! and `cheap_tier_rework_rate`.
 //!
-//! Status per metric (design section 4's three prose rules, reconciled
-//! against its own worked example -- `docs/design/cost_ledger.md` section 6
-//! step 5's exit is "first run produces `RATCHET_HELD` baseline receipts",
-//! which only holds if a value exactly equal to a freshly recorded baseline
-//! is *not* `PASS`; `PASS` therefore means a strict improvement, not merely
-//! "inside tolerance"):
+//! Status per metric. A value exactly equal to a freshly recorded baseline
+//! is `RATCHET_HELD`, not `PASS`, so the run that records a baseline does
+//! not report an improvement; `PASS` means a strict improvement, not merely
+//! "inside tolerance":
 //!   - no recorded baseline for this metric, and no data this window either
 //!     (a metric that cannot yet exist, e.g. `cheap_tier_rework_rate` before
-//!     the `ci_history` fetcher ever runs) -> `NO_BASELINE`
+//!     the `ci_history` fetcher has been run) -> `NO_BASELINE`
 //!   - a recorded baseline exists, but no data this window -> `NO_DATA`
 //!   - a recorded baseline exists, but this window has no data and the
 //!     baseline itself is `null` (see below) -> `NO_BASELINE`, same as never
@@ -165,8 +161,7 @@ struct AuditOutput {
 }
 
 // ---------------------------------------------------------------------------
-// Baseline file shape (design section 4, "`--record` writes the baseline
-// file").
+// Baseline file shape (`--record` writes this file).
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 struct BaselineMetric {
@@ -394,8 +389,8 @@ fn metric_result(
 
 /// Worst-first so one metric's `NO_DATA`/`REGRESSION` cannot be hidden by
 /// the other two passing. `NO_DATA` outranks `NO_BASELINE`: a metric with
-/// no rows this window is a live measurement gap (the brief's "records
-/// `NO_DATA` ... as debt"), while `NO_BASELINE` is an expected, one-time
+/// no rows this window is a live measurement gap recorded as debt,
+/// while `NO_BASELINE` is an expected, one-time
 /// state for a metric never recorded yet.
 fn overall_status(metrics: &BTreeMap<String, MetricResult>) -> String {
     const RANK: [&str; 5] = [
@@ -504,8 +499,8 @@ fn compute_raw_metrics(
 
 /// Weighted median of `(value, weight)` pairs: sort by value, walk
 /// cumulative weight, return the value at which cumulative weight first
-/// reaches half the total. Matches the design's "median of `p50_ms` across
-/// `hook_rollup` rows weighted by `n_calls`" verbatim -- a call-heavy hook's
+/// reaches half the total. Used for the median of `p50_ms` across
+/// `hook_rollup` rows weighted by `n_calls`, so a call-heavy hook's
 /// p50 counts proportionally more than a rarely-called one's.
 fn weighted_median(pairs: &[(f64, u64)]) -> Option<f64> {
     if pairs.is_empty() {
@@ -730,7 +725,7 @@ mod tests {
 
     #[test]
     fn value_equal_to_baseline_is_ratchet_held_not_pass() {
-        // The design's own worked example: recording a baseline from the
+        // The worked example: recording a baseline from the
         // current window, then immediately checking against it, must not
         // read as an improvement.
         let result = metric_result(Some(10.0), 5, Some(&baseline_metric(10.0)));
@@ -770,7 +765,7 @@ mod tests {
     #[test]
     fn missing_value_and_missing_baseline_is_no_baseline_not_no_data() {
         // A metric that has never been recorded (e.g. `cheap_tier_rework_rate`
-        // before the `ci_history` fetcher exists) and has no data this
+        // before the `ci_history` fetcher has been run) and has no data this
         // window either must never read as an established metric's
         // measurement gap -- it cannot regress if it has never produced a
         // real value.

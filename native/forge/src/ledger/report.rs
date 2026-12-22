@@ -270,8 +270,8 @@ fn median(sorted: &[u64]) -> Option<u64> {
     }
 }
 
-/// Ten columns, kept under 100 characters wide (`docs/routing.md`'s
-/// terminal-table requirement) -- verified at 94 chars for a representative
+/// Ten columns, kept under 100 characters wide so the table fits a
+/// terminal -- verified at 94 chars for a representative
 /// row in `report.rs`'s tests.
 fn print_table(report: &[TierReportRow]) {
     println!(

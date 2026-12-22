@@ -1,11 +1,9 @@
-//! `agent_rollup`: design step 4 (`docs/design/cost_ledger.md` sections 2,
-//! 4 metric 3, 6 step 4). Joins `session_rollup` rows to `landed.rs`'s
+//! `agent_rollup`: joins `session_rollup` rows to `landed.rs`'s
 //! commits through the `Agent:`/`Claude-Session:` trailers, so cost can be
 //! divided by *landed* work rather than by session count alone.
 //!
 //! Join is commit-first ("does this landed PR have a session"), not
-//! session-first, matching the design's own phrasing ("joins session_rollup
-//! to landed PRs"): each landed commit already names its agent(s) via the
+//! session-first: each landed commit already names its agent(s) via the
 //! `Agent:` trailer, so the open question per commit is *which session did
 //! the work*, not which agent gets credit.
 //!
@@ -27,12 +25,11 @@ use super::rollup::SessionRollupRow;
 /// Tokens actually billed on the next turn: input + output +
 /// cache_creation. Excludes cache_read (paid once, at a steep discount, not
 /// "spent" the way a fresh token is) -- named explicitly on the row so a
-/// reader never has to guess which of the several token totals this design
-/// tracks (section 1.3) a number here rests on.
+/// reader never has to guess which of the several token totals the ledger
+/// tracks a number here rests on.
 const TOKEN_BASIS: &str = "billed_noncache";
 
-/// Default `--cap` (design step 4 brief, "150K agent caps" per
-/// `llm-forge-direction-rust-and-agent-efficiency`).
+/// Default `--cap` (150K tokens per agent).
 pub const DEFAULT_CAP: u64 = 150_000;
 
 #[derive(Debug, Clone, Serialize)]
@@ -83,8 +80,8 @@ fn parse_utc_seconds(ts: &str) -> Option<i64> {
 }
 
 /// True when `[a_start, a_end]` and `[b_start, b_end]` overlap at all
-/// (touching endpoints count, matching the design's closed interval
-/// `[merged_at-6h, merged_at]`).
+/// (touching endpoints count, so the window
+/// `[merged_at-6h, merged_at]` is a closed interval).
 fn intervals_overlap(a_start: i64, a_end: i64, b_start: i64, b_end: i64) -> bool {
     a_start <= b_end && b_start <= a_end
 }
@@ -306,7 +303,7 @@ fn join_by_time_window(
 
 /// Rolls `commits` + `sessions` up into one `AgentRollupRow` per agent named
 /// on at least one landed commit. `cap` is the per-session `--cap` above
-/// which a session counts as a breach (design step 4, `--cap`, default
+/// which a session counts as a breach (`--cap`, default
 /// `DEFAULT_CAP`).
 ///
 /// `cap_breaches` counts every session credited to the agent whose own
