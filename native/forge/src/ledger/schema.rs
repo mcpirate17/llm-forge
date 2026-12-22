@@ -15,9 +15,8 @@ use serde::{Deserialize, Serialize};
 pub struct TranscriptLine {
     pub uuid: String,
     /// Not read yet -- links a line into the harness's message tree, which
-    /// only matters once a consumer needs to reconstruct branches (not this
-    /// PR's summaries). Kept typed for schema fidelity with design section 2
-    /// and so step 2 does not need to touch this struct to add it.
+    /// only matters once a consumer needs to reconstruct branches (not
+    /// today's summaries). Kept typed so the struct mirrors the transcript line.
     #[serde(default)]
     #[allow(dead_code)]
     pub parent_uuid: Option<String>,
@@ -90,7 +89,7 @@ pub struct Usage {
 /// block, so both must be measured in the same unit as every other block
 /// type -- `BlockTypeCounts` was mixing block counts into a byte-proportional
 /// split before this. `thinking` stays the one count-shaped field: it is
-/// excluded from the input-side split outright (design section 3), so its
+/// excluded from the input-side split outright, so its
 /// size is never attributed to anything.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ContentBlock {
@@ -164,15 +163,10 @@ pub struct ReadStats {
     pub skipped_lines: Vec<SkippedLine>,
 }
 
-/// One `turn_attribution`-shaped row (design section 2): one assistant
-/// message that carries a `usage` block. Field order matches the design's
-/// `turn_attribution` name order for the fields this PR can measure.
-/// `tier` and `estimated_tokens_by_block_type` are named in the design but
-/// are not emitted by step 1: tier inference is step 4's design choice
-/// (section 6), and section 3.4 requires the ledger to refuse an
-/// uncalibrated per-block token estimate rather than print one silently --
-/// no calibration exists until step 3, so this struct has nothing to put
-/// there and omits both fields rather than fabricate a value.
+/// One `turn_attribution`-shaped row: one assistant
+/// message that carries a `usage` block. It holds only measured fields: no
+/// tier, and no per-block token estimate, because an uncalibrated estimate
+/// must be refused rather than printed silently.
 #[derive(Debug, Clone, Serialize)]
 pub struct TurnSummary {
     pub session_id: Option<String>,
@@ -232,7 +226,7 @@ pub struct TranscriptSummary {
     pub compaction_markers: Vec<CompactionMarker>,
     /// Sorted, deduplicated `session_[A-Za-z0-9]+` ids found by regex over
     /// every `text`/`tool_result` block's string content while streaming
-    /// (`reader.rs::find_session_ids`, design step 4 join key). Only the
+    /// (`reader.rs::find_session_ids`, the join key). Only the
     /// matched id substring is kept -- never the surrounding text -- so
     /// this field does not weaken the "reader keeps shapes, never content"
     /// rule the module doc comment states. A trailing `/` in a URL never
@@ -284,7 +278,7 @@ pub fn is_false(value: &bool) -> bool {
     !*value
 }
 
-/// One row of `hook_rollup`-shaped telemetry (design section 2): per hook
+/// One row of `hook_rollup`-shaped telemetry: per hook
 /// name, call count and latency/byte stats from the telemetry JSONL stream
 /// (`telemetry.rs::DelegationEvent` and `context_telemetry.py`'s
 /// `HookTiming`/`HookContext` events).

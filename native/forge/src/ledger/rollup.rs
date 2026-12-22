@@ -90,9 +90,8 @@ pub struct RollupArgs {
     pub no_subagents: bool,
 
     /// Integration branch `forge ledger landed` scans when `--repo` is
-    /// given. Default: whatever `refs/remotes/origin/HEAD` points at (the
-    /// LLM monorepo integrates on `master`, not `main`), falling back to
-    /// `main` when a repo has no origin/HEAD at all.
+    /// given. Default: whatever `refs/remotes/origin/HEAD` points at,
+    /// falling back to `main` when a repo has no origin/HEAD at all.
     #[arg(long)]
     pub branch: Option<String>,
 }
@@ -303,7 +302,7 @@ fn report_joins(joins: &[super::agent::CommitJoin]) {
     let unjoined = super::agent::unjoined_commit_count(joins);
     if unjoined > 0 {
         eprintln!(
-            "forge ledger rollup: {unjoined}/{} landed commits have no joined session (design step 4 finding, not tuned away):",
+            "forge ledger rollup: {unjoined}/{} landed commits have no joined session:",
             joins.len()
         );
         for join in joins.iter().filter(|j| j.join_method == "unjoined") {

@@ -1,6 +1,5 @@
-//! `forge ledger`: the cost ledger's reader (design step 1 of
-//! `docs/design/cost_ledger.md` section 6). Parses harness transcript JSONL
-//! and hook telemetry JSONL into the shapes section 2 defines, without ever
+//! `forge ledger`: the cost ledger's reader. Parses harness transcript JSONL
+//! and hook telemetry JSONL into the shapes `schema.rs` defines, without ever
 //! retaining block text past this boundary.
 
 pub mod agent;

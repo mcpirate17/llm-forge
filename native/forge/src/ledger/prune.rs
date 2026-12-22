@@ -1,10 +1,10 @@
-//! `forge ledger prune` (design section 2 "Storage", retention): daily day
+//! `forge ledger prune`: daily day
 //! files older than the window are retired. `session_rollup`/`agent_rollup`
 //! -- the aggregates -- are archived first, one JSONL per calendar month
 //! under `<ledger_root>/archive/<year-month>.jsonl` (idempotently: a row
 //! already archived from the same day is skipped); raw `turn_attribution`/`hook_rollup` day files are not
-//! worth keeping past the window they were computed to support (design's
-//! words) and are simply deleted. Dry-run is the default -- it lists every
+//! worth keeping past the window they were computed to support
+//! and are simply deleted. Dry-run is the default -- it lists every
 //! action it would take. `auto_prune` deletes only the expired raw detail.
 
 use std::collections::HashSet;

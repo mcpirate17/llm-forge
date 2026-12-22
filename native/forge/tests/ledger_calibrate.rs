@@ -1,4 +1,4 @@
-//! `forge ledger calibrate sample` integration tests (design step 3):
+//! `forge ledger calibrate sample` integration tests:
 //! the sampler is deterministic under a seed, stratifies per session, caps
 //! at `--per-session`, and never emits block text. The CLI tests exercise
 //! the compiled binary (`FORGE_TEST_BIN`); the frozen-fixture test

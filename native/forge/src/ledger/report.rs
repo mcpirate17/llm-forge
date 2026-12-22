@@ -1,6 +1,6 @@
-//! `forge ledger report` (Phase 3 step 3, item 4): one row per tier over
-//! every `task_dispatch` row under `--ledger-root`, aggregating exactly the
-//! numbers item 5's real run needs to paste into a PR body -- n dispatches,
+//! `forge ledger report`: one row per tier over
+//! every `task_dispatch` row under `--ledger-root`, aggregating the
+//! numbers worth pasting into a PR body -- n dispatches,
 //! share of billed subagent tokens, median billed, `over_cap` count/rate,
 //! `rework_rate`, `ci_red_rate`. Every rate the outcome join (`outcome.rs`)
 //! can leave `null` for (no `ci_history` cache joined) is printed as `null`,

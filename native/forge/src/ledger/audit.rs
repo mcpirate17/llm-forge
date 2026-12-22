@@ -171,7 +171,7 @@ struct BaselineMetric {
 }
 
 /// `metrics` maps every name in `METRIC_NAMES` to `Some(..)` when `--record`
-/// had real data for it, or explicit `null` when it did not (Phase 3 step 4:
+/// had real data for it, or explicit `null` when it did not (e.g.
 /// `cheap_tier_rework_rate` is `null` until the `ci_history` fetcher exists).
 /// A key holding `null` and a key that is simply absent are treated
 /// identically by every reader (`.and_then(|opt| opt.as_ref())`); `--record`

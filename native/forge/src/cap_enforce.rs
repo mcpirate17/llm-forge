@@ -1,7 +1,6 @@
-//! Live cap enforcement (Phase 3 step 3, item 2, verdict B's derived-path
-//! branch): a `PreToolUse` fired for a tool call happening *inside* a
+//! Live cap enforcement: a `PreToolUse` fired for a tool call happening *inside* a
 //! running subagent carries the parent's `session_id`/`transcript_path`
-//! plus a populated `agent_id` (`docs/routing.md` "Verdict B") -- this
+//! plus a populated `agent_id` (`docs/routing.md`) -- this
 //! module derives that subagent's own transcript path
 //! (`subagent_transcript::derive`), reads only the bytes appended since the
 //! last check (`<ledger_root>/live/<agent_id>.json` holds the byte offset

@@ -1,6 +1,5 @@
-//! `forge route`: the routing-policy decision for one `Agent` dispatch
-//! (`docs/design/cost_ledger.md` section 5, `docs/roadmap.md` Phase 3 step
-//! 2). Pure function over `ledger/routing_policy.toml` (embedded at build
+//! `forge route`: the routing-policy decision for one `Agent` dispatch.
+//! Pure function over `ledger/routing_policy.toml` (embedded at build
 //! time via `include_str!`, overridable with `--policy PATH` for tests) plus
 //! the dispatch's own `subagent_type`/`model`/`description` -- no I/O, no
 //! clock, so `dispatch.rs`'s `PreToolUse` seam can call it inline.

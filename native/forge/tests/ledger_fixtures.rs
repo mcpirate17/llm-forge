@@ -1,5 +1,4 @@
-//! `forge ledger read` fixture tests (design step 1,
-//! `docs/design/cost_ledger.md` section 6): frozen-JSON parity for four
+//! `forge ledger read` fixture tests: frozen-JSON parity for four
 //! synthetic transcript shapes and one telemetry shape, plus a direct check
 //! of the "no block text past the reader boundary" hard rule.
 

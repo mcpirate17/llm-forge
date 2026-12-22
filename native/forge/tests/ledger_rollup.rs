@@ -1,5 +1,4 @@
-//! `forge ledger rollup` fixture tests (design step 2,
-//! `docs/design/cost_ledger.md` section 6 step 2): frozen-JSON parity for a
+//! `forge ledger rollup` fixture tests: frozen-JSON parity for a
 //! synthetic 3-session scenario (a compaction, a resend pattern, and a
 //! subagent transcript) plus one telemetry file, and an idempotence check
 //! that writing the same input twice does not duplicate or perturb rows.
@@ -60,8 +59,7 @@ fn read_day_file(root: &Path, table: &str, day: &str) -> String {
         .unwrap_or_else(|err| panic!("reading {table}/{day}.jsonl: {err}"))
 }
 
-/// The real exit point (design step 2 item 2, "compaction and resend
-/// detection" written to storage): run the rollup for real into a temp
+/// End to end, with compaction and resend detection written to storage: run the rollup for real into a temp
 /// ledger root and check every table's day file against hand-computed
 /// frozen content, byte-for-byte.
 #[test]
@@ -311,8 +309,7 @@ fn subagent_dry_run_matches_frozen_scenario() {
     assert_eq!(actual.trim_end(), expected.trim_end());
 }
 
-/// Idempotence (design step 2 item 2, "replaces that session's rows for
-/// that day"): rerunning the rollup over the same input must not duplicate
+/// Idempotence: rerunning the rollup over the same input must not duplicate
 /// rows or otherwise perturb the day files -- every table's bytes must be
 /// identical to the first run's.
 #[test]

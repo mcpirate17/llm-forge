@@ -1,4 +1,4 @@
-//! `forge ledger rollup-agent` (Phase 3 step 3, item 1): the narrow
+//! `forge ledger rollup-agent`: the narrow
 //! `SubagentStop`-triggered upsert of one `task_dispatch` row, from just
 //! that one subagent's own transcript -- never the full `forge ledger
 //! rollup` pipeline, which would key its dispatch-side row off the

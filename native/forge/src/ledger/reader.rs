@@ -1,7 +1,7 @@
-//! Streaming readers for the cost ledger's two input kinds (design section 2):
+//! Streaming readers for the cost ledger's two input kinds:
 //! harness transcript JSONL and hook telemetry JSONL. Both stream with
 //! `BufRead::lines` -- never `read_to_string` -- because transcripts reach
-//! 100 MB (design "Measured this session" table).
+//! 100 MB.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File};
@@ -212,7 +212,7 @@ fn accumulate_transcript_line(
     for block in &blocks {
         summary.chars_by_block_type.add(block);
     }
-    // `turn_attribution` (design section 2) is one row per *assistant*
+    // `turn_attribution` is one row per *assistant*
     // usage-bearing message; a `usage` block only ever appears on those,
     // but a malformed line could carry one elsewhere, so check both.
     let is_assistant_turn = message.role.as_deref() == Some("assistant");

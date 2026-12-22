@@ -330,7 +330,7 @@ enum ReceiptCommand {
 }
 
 /// `forge route`'s cap and routing verdict for one subagent_type, for
-/// `ledger rollup-agent` (Phase 3 step 3, items 1 and 3), injected into
+/// `ledger rollup-agent`, injected into
 /// `agent_upsert::run`. Falls back to the crate's `DEFAULT_CAP` and a bare
 /// `"allow"`/no-model verdict if the embedded policy ever fails to parse,
 /// same as `dispatch.rs`/`cap_enforce.rs` do for the live `PreToolUse`

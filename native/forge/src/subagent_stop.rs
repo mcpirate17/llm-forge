@@ -1,4 +1,4 @@
-//! Native `SubagentStop` (Phase 3 step 3, item 1): the moment a dispatched
+//! Native `SubagentStop`: the moment a dispatched
 //! subagent's own transcript is complete and will never change again -- the
 //! ideal moment to finalize its `task_dispatch` row (`billed_tokens`,
 //! `tier`, `over_cap`) rather than waiting for the next full `forge ledger
@@ -7,7 +7,7 @@
 //! `SubagentStop` owns no verdict and delegates to no interpreter.
 //!
 //! `FORGE_LEDGER_DISABLE=1` skips the rollup, same escape hatch as
-//! `SessionEnd`. Either way this deletes item 2's live cap-enforcement
+//! `SessionEnd`. Either way this deletes the live cap-enforcement
 //! state file (`<ledger_root>/live/<agent_id>.json`) -- the agent is done,
 //! so there is nothing left to enforce a cap against.
 
