@@ -100,7 +100,9 @@ docs/mutation.md's "Bytecode isolation" for why and where.
 
 This is a public repository built to make agent work cheaper. A file nobody reads costs
 every later agent that indexes, greps or loads it. `make docs-check` enforces the rules
-below; `make local-check` runs it on every change.
+below; `make local-check` runs it on every change. Run `make hooks` once in a new clone:
+it switches on the commit hook in `.githooks/`, which runs the same check before every
+commit, so a breach stops at the commit that makes it.
 
 - **A page under `docs/` says how something works now.** No date in its name, and no
   status, history, handoff, migration or retirement diary. How the work went belongs in

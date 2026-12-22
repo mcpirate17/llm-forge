@@ -1,0 +1,5 @@
+#!/bin/sh
+# Refuse a commit that breaks the documentation and research rules in AGENTS.md.
+# Off until `make hooks` points this clone's core.hooksPath at this directory.
+# Git runs it from the top of the working tree.
+exec scripts/check-docs
