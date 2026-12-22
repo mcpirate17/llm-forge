@@ -17,7 +17,7 @@ run. Bring your own coding client and model.
 | Change an exact file safely | Hash-checked replacements or diffs, syntax validation, dry-run preparation and guarded Git recovery |
 | Work with a compiler or test process over several turns | Persistent terminal sessions, incremental output, reconnect/retry identifiers and resource controls |
 | Fit a long conversation into a context budget | Offline tokenizer counts, protected message groups, deterministic reductions and recoverable originals |
-| Check a task brief or compare a proposed rewrite | [Source-backed checklists and literal retention audits](docs/native-context.md#prompt-contracts-and-literal-retention), with explicit limits on semantic conclusions |
+| Check a task brief or compare a proposed rewrite | [Source-backed checklists and literal retention audits](docs/context.md#prompt-contracts-and-literal-retention), with explicit limits on semantic conclusions |
 | Review what actually ran | Durable task records, scoped check results and source-bound receipts; missing evidence stays visible |
 
 The benefit comes from using these tools in the workflow. Installing Forge does
@@ -59,7 +59,7 @@ forge graph --host /path/to/project context src/module.rs --max-bytes 8192
 
 Indexing writes `.forge/graph.db`. Queries report stale, missing or uncertain
 relationships rather than presenting them as current facts. Read the
-[graph contract](docs/graph-context.md) before relying on dependency coverage.
+[graph contract](docs/search.md) before relying on dependency coverage.
 
 ## Connect it to your agent
 
@@ -73,7 +73,7 @@ CLI to inspect a file yourself. MCP does not make an agent select Forge's tools,
 and its transport does not itself keep a backend running.
 
 The persistent harness is the MCP backend. First define the files and commands Forge may access using
-the [harness guide](docs/native-harness.md): select the source root, writable
+the [harness guide](docs/harness.md): select the source root, writable
 paths, allowed programs and resource limits. Then:
 
 ```sh
@@ -83,7 +83,7 @@ forge harness start --policy /absolute/operator.json --state-parent /existing/pr
 forge harness catalog --socket /returned/state/socket
 ```
 
-The optional [outbound MCP capability](docs/native-harness.md#optional-outbound-mcp-tool)
+The optional [outbound MCP capability](docs/harness.md#optional-outbound-mcp-tool)
 adds one operator-pinned local stdio tool to this same catalog, with bounded
 execution and schema validation.
 
@@ -94,10 +94,10 @@ absolute installed `forge` binary with these arguments:
 harness stdio --socket /returned/state/socket --source-root /absolute/project
 ```
 
-[Native MCP setup](docs/native-mcp-setup.md) can preview and apply a project
+[Native MCP setup](docs/install.md) can preview and apply a project
 `.mcp.json` entry. Other clients use their own configuration formats; copying a
 Claude project file does not configure Codex. Hook installation is a separate
-preview/apply operation through [provider setup](docs/native-providers.md).
+preview/apply operation through [provider setup](docs/install.md).
 Claude and Codex have guard/lifecycle adapters; Qwen and Grok currently have
 bounded startup messaging integrations rather than equivalent guard coverage.
 
@@ -114,43 +114,50 @@ There are useful measurements, with specific limits:
 - A signature lookup on a real Rust file returned **383 tokens instead of 2,455**
   for the full file: 84.4% fewer tokens, including the complete JSON response,
   under a pinned GPT-2 tokenizer. It omits function bodies and does not establish
-  task quality or time saved. [Measured benefits](docs/benefits.md)
-- The first matched Python/native migration benchmark found a **slowdown**:
-  relocating 256 console launchers took a median 321.7 ms natively versus
-  Python's 30.0 ms. Both produced the checked outputs; the native path performs
-  additional safety work. A native rewrite is not automatically a speedup.
-  A follow-up native optimization reduced CPU use by about 30% at that size,
-  while wall time changed little. [Matched runs and method](docs/native-product-value-measurements.md)
+  task quality or time saved. [Measured benefits](docs/performance.md)
+- Across this repository's source files, `forge code context` returns **20% of
+  the bytes** of files of 8 kB and up, and 53% of files under 2 kB, where one
+  view in five is no smaller than the file.
+- **No saving is shown for a whole agent task.** On six code-reading questions
+  (Sonnet 5.6, three runs each), agents told in the question to use
+  `forge code context` were 18 of 18 correct, as were agents without Forge.
+  Cost was 6% lower (95% interval: 20% lower to 11% higher), with 39% more
+  turns and 36% more input tokens. The same instruction in `CLAUDE.md` alone
+  was followed in 0 of 18 sessions. Output trimming made no measurable
+  difference to cost. Tasks that edit code are not measured.
+  [Agent trials](docs/performance.md#agent-trials)
+- A hook adds **1.4 to 2.6 ms** to each tool call (median, Forge 0.8.21).
+  [Hook cost](docs/performance.md#cost-added-to-every-tool-call)
 - One context fixture went from **57,430 input tokens to 3,277 rendered tokens**,
   with a separate 512-token reserve. That is 94.3% less rendered text under its
   pinned tokenizer, after dropping 29 old groups; downstream task quality was
-  not measured. [Context evidence](docs/native-context.md#release-measurements)
+  not measured. [Context evidence](docs/performance.md#context-an-agent-does-not-have-to-read)
 - A source-bound retrieval fixture completed all 144 requested operations. Warm
   BM25 retrieval had a **0.461 ms median**, including source checks and JSON.
   Its embedding/index preparation took **23.6 minutes**. This historical run is
-  not a native-versus-Python comparison. [Retrieval evidence](docs/native-code-retrieval-measurement.md)
+  not a native-versus-Python comparison. [Retrieval evidence](docs/performance.md)
 - Specific native scan and cache optimizations have before/after component
   measurements. They do not establish a whole-agent speedup.
   [Performance evidence](docs/performance.md)
 
-A general “Rust is X times faster,” prompt-cost saving or task-time saving is not
-established. The [benefits and measurements](docs/benefits.md) separate evidence, estimates
-that need your workload's inputs, and missing comparisons.
+A general “Rust is X times faster” or task-time saving is not established, and
+the agent trials run so far show no cost saving. The
+[performance page](docs/performance.md) separates evidence from what has not
+been measured.
 
 ## Choose the next workflow
 
-[Code tools](docs/native-code-tools.md) · [Search](docs/native-code-search.md) ·
-[Context budgets](docs/native-context.md) · [Persistent execution](docs/native-execution.md) ·
-[Candidate review](docs/native-candidate-review.md) · [Workspace hygiene](docs/native-workspace-hygiene.md) ·
-[Checkout preservation](docs/native-checkout-sync.md) ·
-[Native equivalence gate](docs/equivalence-gate.md) · [Evidence backlog](docs/equivalence-backlog.md)
+[Install and configure](docs/install.md) · [Code search and graph](docs/search.md) ·
+[Context budgets](docs/context.md) · [Harness and hooks](docs/harness.md) ·
+[Candidate review](docs/review.md) · [Mutation and equivalence](docs/mutation.md) ·
+[Git workflow](docs/git-workflow.md) · [All pages](docs/README.md)
 
 Forge's native runtime is usable while some interpreted maintenance adapters and
 host integrations remain in migration. Native graph seeding is still prerequisite
 work, not a shipped replacement for external schema-9 graph stores. Local models
 are optional clerical helpers, not approval authorities. Review
 [ARCHITECTURE.md](ARCHITECTURE.md) for component boundaries and
-[product research](docs/product-research.md) for integration and positioning research.
+the [roadmap](docs/roadmap.md) for open work.
 
 For contributors, `make test` exercises native builds. Before publishing a clean,
 committed change, use `make local-check` and `make local-verify` as required by

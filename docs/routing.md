@@ -1,17 +1,17 @@
 # Routing policy: which tier an `Agent` dispatch gets
 
-`docs/roadmap.md` Phase 3 step 2. Decides, from `subagent_type`, `description`
-and any requested `model`, which model tier a dispatch is allowed to run at.
-Step 1 (ledger plumbing, PR #45/#48) measured the costs this table encodes
-against; step 3 (enforcement/`SubagentStop`/outcome join) and step 4 (a gate
-metric) are separate, later work.
+This page covers how forge decides, from an `Agent` call's `subagent_type`,
+`description` and any requested `model`, which model tier the dispatch may
+run at; how the `PreToolUse` hook applies that decision; how the live token
+cap stops a subagent that runs over; and how warn-only and standalone modes
+change both. The ledger that records every dispatch is described in
+[ledger.md](ledger.md).
 
 ## Policy table
 
-Approved by Tim 2026-09-13 (`explore` raised haiku to sonnet 2026-10-19, model-fit rule), encoded as data in `ledger/routing_policy.toml`
-(loaded at build time via `include_str!`, `policy_version = "2026-10-19.1"`).
-`tier_order` ranks the tiers cheapest to priciest: `haiku < sonnet < opus <
-fable`.
+The policy is data in `ledger/routing_policy.toml`, embedded at build time
+via `include_str!` (`policy_version = "2026-10-19.1"`).
+`tier_order` ranks the tiers cheapest to priciest: `haiku < sonnet < opus < fable`.
 
 | class | matched by | tier | cap_tokens |
 |---|---|---|---|
@@ -20,14 +20,16 @@ fable`.
 | design | `subagent_type == Plan`, or description starts with `design:` or `rust:` | opus | 150000 |
 | inherit | `subagent_type == fork`, or requested model `fable`/`inherit` | **deny** unless description contains `justify:` | 150000 |
 
-A requested `model` above the matched class's own tier is denied unless the
-description contains `justify:` anywhere; a requested model at or below the
-class tier is allowed exactly as requested. An unknown or absent
-`subagent_type` with no matching description prefix falls to `general`
-(reason names the fallback explicitly). `inherit`-class dispatches are denied
-outright (no tier of their own) unless justified — a `fork` or an explicit
-`model: fable`/`inherit` mid-dispatch has no cost ceiling on its own, so the
-default posture is to require a reason.
+The `inherit` class is checked first. The other classes are then tried in
+table order, by `subagent_type` and then by description prefix. A
+`subagent_type` that is absent or unknown, with no matching prefix, falls to
+`general`, and the reason names the fallback. A requested `model` above the
+matched class's tier is denied unless the description contains `justify:`
+anywhere; a model at or below the class tier is allowed exactly as
+requested. A requested model that is not in `tier_order` ranks above every
+tier, so it is denied unless justified. `inherit`-class dispatches have no
+tier of their own: a `fork` or an explicit `fable`/`inherit` model has no
+cost ceiling, so they are denied unless justified.
 
 ### Deny messages
 
@@ -45,160 +47,95 @@ class inherit (subagent_type matches the inherit class); policy tier is deny. To
 
 ## `forge route`
 
-Pure decision function, `route(policy, &AgentInput) -> Decision`, exposed as
-a CLI subcommand for scripting and tests:
+The pure decision function, `route(policy, &AgentInput) -> Decision`, as a
+subcommand for scripts and tests:
 
 ```
-forge route --subagent-type Explore [--requested haiku] [--description "..."] [--json]
 forge route --subagent-type general-purpose --requested opus --json
-# {"class":"general","model":null,"cap_tokens":150000,"decision":"deny",
-#  "reason":"...","policy_version":"2026-09-13.1"}
 ```
 
-`--policy PATH` overrides the embedded `ledger/routing_policy.toml` (used by
-tests exercising a malformed or alternate table). A malformed embedded policy
-fails loud: `forge route` exits 2 rather than silently allowing.
+`--json` prints one object with `class`, `model`, `cap_tokens`, `decision`,
+`reason` and `policy_version`; without it the command prints one line,
+`allow|deny class=... model=... cap_tokens=... reason="..."`. Exit codes:
+0 allow, 1 deny, 2 error. `--policy PATH` replaces the embedded table. A
+malformed embedded or `--policy` table exits 2; it never allows silently.
 
-## The dispatch-seam probe (2026-09-13)
+## The dispatch-seam probe
 
-The harness docs leave two things undocumented: whether a `PreToolUse`
-hook's `updatedInput` actually changes the `Agent` tool's resolved `model`,
-and what identity fields a `PreToolUse` hook sees for a tool call made
-*inside* a running subagent. Both were probed directly rather than assumed,
-in this scratch clone, with a temporary `.claude/settings.local.json`
-registering `PreToolUse` → the release `forge` binary and a
-`FORGE_ROUTE_PROBE_MODEL=haiku` env forcing an unconditional
-`updatedInput: {..., model: "haiku"}` (merged into the full `tool_input`, not
-a bare `{model}` patch — see "does `updatedInput` patch or replace?" below).
-The non-interactive driver:
-
-```
-claude -p --model sonnet --max-turns 3 --allowedTools "Agent,Read" <<'PROMPT'
-Use the Agent tool once with subagent_type Explore and no model field to
-list the files in native/forge/src, then stop.
-PROMPT
-```
+The harness does not document two things the routing hook depends on:
+whether a `PreToolUse` hook's `updatedInput` changes the `Agent` tool's
+resolved `model`, and what identity fields a `PreToolUse` hook sees for a
+tool call made inside a running subagent. Both were probed with a temporary
+hook rather than assumed.
 
 ### Verdict A: `updatedInput.model` **takes**
 
-The subagent's own transcript
-(`<session>/subagents/agent-a4922348ac368160a.jsonl`) shows every assistant
-row's `message.model` as:
+With the coordinator on sonnet and an `Agent` call that named no model, a
+hook that returned `updatedInput` with `model: "haiku"` put every assistant
+row of the subagent's own transcript on haiku. Routing therefore needs no
+per-class `.claude/agents/*.md` files; the `PreToolUse` hook is the only
+routing mechanism.
 
-```json
-"model":"claude-haiku-4-5-20251001"
-```
-
-even though the coordinator session ran on `--model sonnet` and the `Agent`
-call itself carried no `model` field — the hook's `updatedInput` is what put
-it on haiku. This is why `hook_outcome_for_agent` (`native/forge/src/route.rs`)
-returns `updatedInput` on every allow that has a model to set, rather than
-falling back to an `additionalContext`-only advisory.
-
-**Does `updatedInput` patch or replace `tool_input`?** The first probe run
-returned a bare `updatedInput: {"model": "haiku"}` and the subagent dispatch
-failed its own schema validation three times running ("The parameter
-`description` type is expected as `string` but provided as `unknown`", same
-for `prompt`) before `--max-turns 3` ran out. `updatedInput` **replaces the
-whole `tool_input` object**, not a merge/patch. The fix — and what
-`updated_input_with_model` in `route.rs` does — is to clone the original
-`tool_input` and override only `model`, so `subagent_type`/`description`/
-`prompt` all ride along.
+**Does `updatedInput` patch or replace `tool_input`?** It **replaces the
+whole `tool_input` object**. A bare `updatedInput: {"model": "haiku"}` made
+the dispatch fail its own schema validation (`description` and `prompt`
+missing). `updated_input_with_model` in `route.rs` therefore clones the
+original `tool_input` and overrides only `model`, so
+`subagent_type`/`description`/`prompt` ride along. In enforce mode
+`hook_outcome_for_agent` returns `updatedInput` only when the call named no
+model and the policy has one to set; it never overrides an explicit
+request. Every enforce-mode allow also carries the `additionalContext` line
+`forge route: <class> -> <model> (policy <version>)`.
 
 ### Verdict B: a hook inside a subagent sees the **parent's own** session identity, plus `agent_id`
 
-A `PreToolUse` hook fired for the `Bash` call the Explore subagent made (to
-list the directory) logged, verbatim:
+A `PreToolUse` payload for a `Bash` call made by a subagent has this shape
+(ids made up):
 
 ```json
-{"agent_id":"a4922348ac368160a","session_id":"6f59a2ad-4405-44c8-9b66-5849152ec629","tool_name":"Bash","transcript_path":"/home/tim/.claude/projects/-mnt-data-llm-scratch-forge-routing-policy/6f59a2ad-4405-44c8-9b66-5849152ec629.jsonl"}
+{"agent_id":"a0123456789abcdef","session_id":"3f2b8c1e-5d4a-4e7b-9c6f-1a2b3c4d5e6f","tool_name":"Bash","transcript_path":"~/.claude/projects/<project>/<session>.jsonl"}
 ```
 
-`session_id` and `transcript_path` are the **coordinator's own** — identical
-to the top-level session file, not a distinct
-`<session>/subagents/agent-*.jsonl` path — while `agent_id` is populated and
-names the subagent. A `PreToolUse` hook can tell *that* a call is happening
-inside a subagent and *which* one, but cannot use `transcript_path` to read
-that subagent's own transcript file directly; it would have to derive
-`<dirname(transcript_path)>/<session_id>/subagents/agent-<agent_id>.jsonl`
-itself. This matters for step 3 (enforcement/outcome join): the join key for
-"which dispatch is this a child of" is `agent_id`, not a separate
-`transcript_path`.
+`session_id` and `transcript_path` are the **coordinator's own**, the
+top-level session file, while `agent_id` names the subagent. A hook can tell
+*that* a call happens inside a subagent and *which* one, but cannot read
+that subagent's transcript from `transcript_path`; it has to derive
+`<dirname(transcript_path)>/<session_id>/subagents/agent-<agent_id>.jsonl`.
+The join key for "which dispatch is this a child of" is `agent_id`.
 
-The probe's stderr-dump code path (gated on `FORGE_ROUTE_PROBE_MODEL`) was
-removed before this PR; only the recorded JSON above survives, here and in
-the PR body.
+## Enforcement
 
-## Since the verdict is "takes": no `.claude/agents/*.md` files
-
-Item 5 of the brief only requires per-class `.claude/agents/{explore,
-general,design}.md` frontmatter (and a `CLAUDE_CODE_SUBAGENT_MODEL` launch
-wrapper doc) if the probe found `updatedInput.model` does **not** take. It
-does, so none of that is shipped here — `native/forge/src/dispatch.rs`'s
-`PreToolUse` hook is the sole routing mechanism.
-
-## Installing the hook in a project
-
-One command (`docs/install.md` has the full story, including status and
-uninstall):
-
-```
-forge hooks install --host <project-root> --standalone
-```
-
-`FORGE_ROUTE_DISABLE=1` skips routing entirely (bare allow, no
-`additionalContext`, no `updatedInput`) without touching the settings file.
-
-**Not yet installed in the LLM monorepo.** `tooling.hooks.dispatch` (Python)
-is LLM's live hook path today and does not invoke `forge` at all; wiring
-`forge hook PreToolUse` into LLM's own `.claude/settings.json` is a separate,
-later PR (`docs/roadmap.md` step 2b).
-
-## Verification
-
-`native/forge`: `cargo fmt --check`, `cargo clippy --all-targets -- -D
-warnings`, `cargo test` (673 tests, 0 failed) all pass. Median of 10 release
-`forge hook PreToolUse` runs with an `Agent` payload on stdin: 1.364 ms
-(budget: under 5 ms).
-
-## Enforcement (`docs/roadmap.md` Phase 3 step 3, items 1-2)
-
-Step 2 above only decides a dispatch's tier at the moment it starts. Step 3
-watches the dispatch while it runs and finalizes its ledger row once it
-stops.
+Routing decides a dispatch's tier when it starts. The live cap check watches
+the dispatch while it runs, and `SubagentStop` finalizes its ledger row.
 
 ### Which branch of live cap enforcement shipped, and why
 
-Verdict B (above) settled this: a `PreToolUse` fired for a tool call made
-*inside* a running subagent carries the **parent's own** `session_id`/
-`transcript_path`, never a distinct path for the subagent itself, plus a
-populated `agent_id`. There is no harness-provided "this subagent's
-transcript" field to read directly. `native/forge/src/cap_enforce.rs`
-therefore ships the **derived-path branch**: for any `PreToolUse` whose
-payload carries a non-empty `agent_id`, it derives
-`<dirname(transcript_path)>/<session_id>/subagents/agent-<agent_id>.jsonl`
-itself (`subagent_transcript::derive`) and reads *that* file incrementally.
-A payload with no `agent_id` (the overwhelming majority of calls -- anything
-outside a subagent) is a fast-path no-op: one field lookup, no filesystem
-access at all. Measured in-process median over 10 runs each
-(`cap_enforce::timing_probe`, `cargo test --release --bin forge
-cap_enforce::timing_probe -- --ignored --nocapture`): fast path **0.03 us**,
-derived path (50-line transcript, cold state) **42.92 us** -- both trivial
-next to the ~1.4 ms whole-hook budget measured above.
+Verdict B settled this: a `PreToolUse` fired inside a running subagent
+carries the **parent's** `session_id`/`transcript_path` and a populated
+`agent_id`, and no field points at the subagent's own transcript.
+`native/forge/src/cap_enforce.rs` therefore ships the **derived-path
+branch**: for any `PreToolUse` whose payload carries a non-empty `agent_id`,
+it derives the subagent's transcript path (`subagent_transcript::derive`)
+and reads it incrementally. A payload with no `agent_id` (any call outside
+a subagent) returns without reading a file. The ledger root is resolved
+from the environment before that, though: if it cannot be resolved (an
+empty `LEDGER_ROOT`, or no usable `XDG_STATE_HOME`/`HOME`), every
+`PreToolUse` is denied with `Cannot resolve cap state: ...`, even with
+`FORGE_CAP_DISABLE=1`.
 
-State lives at `<ledger_root>/live/<agent_id>.json`: a byte offset already
-folded into the running total, plus the running `billed_total`
-(input+output+cache_creation, cache reads excluded, same basis as
-`agent_rollup`) and a `warned` flag so the 80% warning fires at most once.
-The whole check (state load, incremental read, route lookup, state save) is
-bounded to 200 ms wall clock; on overrun the partial read is still
-persisted but the call is allowed, with one stderr line -- a slow disk must
-never manufacture a denial.
+State lives at `<ledger_root>/live/<agent_id>.json`: the byte offset
+already read, the running `billed_total` (input + output + cache_creation,
+cache reads excluded, the same basis as `agent_rollup`), and the `warned`
+and `deny_warned` flags so each notice fires at most once. The whole check
+(state load, incremental read, route lookup, state save) is bounded to
+200 ms wall clock; on overrun the partial read is still saved and the call
+is allowed with one stderr line, so a slow disk never manufactures a
+denial.
 
-Class and cap resolution prefers the matching `task_dispatch` row for that
-`agent_id` (written by the dispatching `Agent` `PreToolUse` call) when one
-exists on disk; absent that, it falls back to `forge route` on the
-payload's own `agent_type` field, same policy table as step 2.
+The class and cap come from the matching `task_dispatch` row for that
+`agent_id` (its `subagent_type` and `description`) when one exists on disk;
+otherwise from `forge route` on the payload's own `agent_type`. If the
+embedded policy cannot be parsed at this point, the call is allowed.
 
 ### Exact deny/warn messages
 
@@ -216,68 +153,47 @@ over the 150000 token cap for class general (162345 billed): stop, write your fi
 ```
 
 Both interpolate the resolved `cap_tokens`, `class`, and the state's current
-`billed_total` -- never a hardcoded number.
+`billed_total`, never a hardcoded number.
 
-Warnings add context after the matching native guards run; they do not override
-a command denial or skip claim checks. Over-cap denials still stop immediately.
+Warnings add context after the matching native guards run; they do not
+override a command denial or skip claim checks. Over-cap denials stop the
+call before any guard runs.
 
 ### `SubagentStop`: finalizing the row
 
-`native/forge/src/subagent_stop.rs` wires a new `SubagentStop` match arm in
-`dispatch.rs::run_hook`. On every `SubagentStop`, best-effort (every failure
-is one stderr line, never a propagated error -- this hook owns no verdict
-and must never block the harness):
+`native/forge/src/subagent_stop.rs` handles `SubagentStop` in
+`dispatch.rs::run_hook`. Every failure is one stderr line, never a
+propagated error: this hook owns no verdict and must never block the
+harness.
 
-1. Reads the payload's `agent_id`, `agent_type`, and derives the subagent's
-   own transcript path exactly as the live-enforcement branch above does.
+1. Reads the payload's `agent_id` and `agent_type`, and takes the
+   subagent's transcript from the payload's `agent_transcript_path` when
+   present, else derives it as the live check does.
 2. Runs `forge ledger rollup-agent <transcript> --agent-id <id>
    [--subagent-type <type>]` as a child bounded to 2 s, over that one
-   transcript path only -- never the whole session tree `SessionEnd`'s
-   rollup walks. `FORGE_LEDGER_DISABLE=1` skips this entirely.
-3. `rollup-agent` upserts the matching `task_dispatch` row keyed by a
-   synthetic `agent-<agent_id>` id, with final `billed_tokens`, `tier`, and
-   `over_cap = billed_tokens > cap_tokens` (cap resolved the same way as
-   step 2, via `forge route` on `subagent_type`/`description`). A second
-   `SubagentStop` for the same agent rewrites the same row rather than
-   appending a duplicate.
-4. Deletes `<ledger_root>/live/<agent_id>.json` -- the agent has stopped, so
-   there is nothing left for the next `PreToolUse` to enforce a cap against.
-5. Delegates to the Python dispatcher exactly as before -- `SubagentStop`
-   owns no verdict of its own, same posture as `SessionEnd`.
+   transcript only, never the whole session tree that `SessionEnd`'s
+   rollup walks. `FORGE_LEDGER_DISABLE=1` skips this step.
+3. `rollup-agent` upserts the matching `task_dispatch` row with final
+   `billed_tokens`, `tier`, and `over_cap = billed_tokens > cap_tokens`
+   (cap resolved via `forge route` on `subagent_type`/`description`). A
+   second `SubagentStop` for the same agent rewrites the same row.
+4. Deletes `<ledger_root>/live/<agent_id>.json`, whether or not the rollup
+   succeeded: the agent has stopped, so there is no cap left to enforce.
 
-**Row identity** (fixed, was debt from PR #52; also in `docs/ledger.md`):
-`rollup-agent` has no access to the parent transcript, so it never learns
-the real `tool_use_id` a later full `forge ledger rollup --repo` sweep
-would key that same dispatch's row under. It writes that synthetic id into
-the row's `tool_use_id` field only; the day-file upsert itself is keyed by
-`agent_id`, the one field both this live path and the full sweep agree on.
-A live row followed by a full sweep of the same dispatch therefore
-collapses to one row, not two.
+**Row identity** (also in [ledger.md](ledger.md)): `rollup-agent` cannot see
+the parent transcript, so it never learns the real `tool_use_id` a later
+full `forge ledger rollup --repo` sweep would record. It writes a synthetic
+`agent-<agent_id>` into the row's `tool_use_id` field only; the day-file
+upsert is keyed by `agent_id`, the one field both paths agree on. A live row
+followed by a full sweep of the same dispatch collapses to one row.
 
-### Installing the hook
+### Escape hatches
 
-One command, not a hand edit (`docs/install.md` has the full story):
-
-```
-forge hooks install --host <project-root> --standalone
-```
-
-It writes the `PreToolUse` (matcher `.*`) and `SubagentStop` entries
-pointing at the running binary, with `FORGE_MODE` and
-`FORGE_HOOK_STANDALONE=1` in each command's env prefix, backs the current
-settings up once at `.claude/settings.pre-forge.bak.json`, and is
-idempotent — re-running rewrites forge's own entries in place, so a mode
-or binary change is one command. `forge hooks status` reports what is
-installed (and exits 1 on an entry whose binary is gone);
-`forge hooks uninstall` removes exactly those entries and keeps the
-backup.
-
-`FORGE_LEDGER_DISABLE=1` skips the `SubagentStop` rollup entirely (the
-escape hatch for a broken ledger root); it does not affect the live
-`PreToolUse` cap check itself -- that check has its own hatch,
-`FORGE_CAP_DISABLE=1` (`cap_enforce.rs`), which forces a bare `NoOp`
-regardless of how far over cap the subagent already is, without touching
-the ledger rollup `FORGE_LEDGER_DISABLE` gates. All three escape hatches:
+`FORGE_LEDGER_DISABLE=1` skips the ledger rollups (the escape hatch for a
+broken ledger root); it does not affect the live `PreToolUse` cap check.
+That check has its own hatch, `FORGE_CAP_DISABLE=1` (`cap_enforce.rs`),
+which returns a bare no-op however far over cap the subagent is, without
+touching the rollups. All three:
 
 | Variable | Skips |
 |---|---|
@@ -285,66 +201,48 @@ the ledger rollup `FORGE_LEDGER_DISABLE` gates. All three escape hatches:
 | `FORGE_LEDGER_DISABLE=1` | the `SessionEnd`/`SubagentStop`-triggered ledger rollup |
 | `FORGE_CAP_DISABLE=1` | the live `PreToolUse` cap check only (`cap_enforce.rs`) |
 
-## How the gate ratchets routing (`docs/roadmap.md` Phase 3 step 4, Claude part)
+## How the gate ratchets routing
 
-Step 3 gave the ledger a `task_dispatch` row per dispatch and `forge ledger
-report`'s per-tier table (above); step 4 turns two of those numbers into gate
-metrics that `forge ledger audit`/`cost-budget-audit` ratchet the same way it
-already ratchets `median_hook_ms`, `resend_bytes_per_session` and
-`tokens_per_landed_pr` (`docs/ledger.md`):
+`forge ledger audit` (and `make cost-budget-audit`) ratchets two routing
+numbers the same way it ratchets `median_hook_ms`,
+`resend_bytes_per_session` and `tokens_per_landed_pr` ([ledger.md](ledger.md)):
 
 | Metric | Direction | Definition |
 |---|---|---|
-| `cap_breach_rate` | lower is better | `task_dispatch` rows with `over_cap == true` / rows with a non-null `billed_tokens` -- the live cap check's own miss rate: how often a dispatch got billed past its class cap despite the `PreToolUse` deny path above. |
-| `cheap_tier_rework_rate` | lower is better | rows with `tier` in `{haiku, glm}` and `required_rework == true` / rows with `tier` in `{haiku, glm}` and `required_rework` non-null -- whether routing cheap-tier work is actually cheaper once rework is counted, not just cheaper per dispatch. |
+| `cap_breach_rate` | lower is better | `task_dispatch` rows with `over_cap == true` / rows with a non-null `billed_tokens`: how often a dispatch was billed past its class cap despite the live deny path. |
+| `cheap_tier_rework_rate` | lower is better | rows with `tier` in `{haiku, glm}` and `required_rework == true` / rows with `tier` in `{haiku, glm}` and `required_rework` non-null: whether cheap-tier work stays cheaper once rework is counted. |
 
-Both live in `native/forge/src/ledger/audit.rs` alongside the original three
-and follow the identical status rules (`PASS`/`RATCHET_HELD`/`REGRESSION`/
-`NO_BASELINE`/`NO_DATA`, `docs/ledger.md`). `cheap_tier_rework_rate` is the
-metric that actually depends on step 3's outcome join: its denominator is
-zero -- `required_rework` is `null` on every row -- until the GLM-owned
-`ci_history` fetcher (`docs/ledger.md`, still not built) populates the cache
-that join reads. The recorded baseline therefore carries an explicit `null`
-for it (`ledger/cost_budget_baseline.json`), which reads as `NO_BASELINE` on
-every check, not as a false `NO_DATA` regression -- see `docs/ledger.md`'s
-status table for why those two are now distinct.
-
-`cap_breach_rate` has real data today: the baseline recorded from
-`/home/tim/.claude/projects/-home-tim-Projects-LLM/`'s own transcripts
-(2026-09-07 through 2026-09-13, 199 rows with a billed-token count) came out
-at `0.7738...` (roughly 3 in 4 billed dispatches went over their class cap).
-That is a large number precisely because it predates step 2b -- the hook
-that would actually deny those calls (`forge hook PreToolUse`, matcher
-`Agent`) is not installed in the LLM monorepo's own `.claude/settings.json`
-yet (`docs/roadmap.md` step 2b, still TODO). This baseline is the honest
-"before" number the gate will ratchet down from once that hook is live.
+Both live in `native/forge/src/ledger/audit.rs` and follow the same status
+rules (`PASS`/`RATCHET_HELD`/`REGRESSION`/`NO_BASELINE`/`NO_DATA`).
+`cheap_tier_rework_rate` depends on the outcome join: `required_rework` is
+`null` on every row until a `ci_history` cache exists (written by
+`make ci-history`, see [ledger.md](ledger.md)). A baseline recorded without
+that cache holds an explicit `null` for the metric, which reads as
+`NO_BASELINE` on every check, not as a `NO_DATA` regression.
 
 ## Warn-only mode and standalone install
 
-Two independent env-var levers, both read fresh per process (no config
-file), for installing `forge` somewhere that has no Python dispatcher to
-delegate to and/or wants to see what routing/cap enforcement *would* do
-before it starts actually changing behavior:
+Two environment levers, read fresh by each process, let you install forge
+where you want to see what routing and cap enforcement *would* do before
+they change behaviour, or where only the routing and cap events should run.
 
-### `FORGE_HOOK_STANDALONE=1`: no Python, no native Bash-guard branches
+### `FORGE_HOOK_STANDALONE=1`: only `PreToolUse` and `SubagentStop`
 
-`dispatch.rs::run_hook` checks this first, before anything else. Set, a
-hook call answers using only forge's own native decisions -- `PreToolUse`
-routing (`route::hook_outcome_for_agent`) and the live cap check
-(`cap_enforce`) for an `Agent` payload, and the `SubagentStop` rollup
-(`ledger::agent_upsert` plus telemetry) -- and never shells out to
-`python -m tooling.hooks.dispatch`, never runs a native Bash-guard branch
-(`bash_guard.rs`, `bash_impact.rs`, etc.) either. A payload forge has no
-native opinion on (a bare `Bash` call, any event other than `PreToolUse`/
-`SubagentStop`) prints nothing and exits 0 -- silence, not an error, since
-there is nothing left to delegate to.
+`dispatch.rs::run_hook` checks this first. Set, every event other than
+`PreToolUse` and `SubagentStop` exits 0 with no output. For an `Agent` call
+the hook runs only the routing outcome (`route::hook_outcome_for_agent`);
+without standalone it also runs the code-review-graph refresh report. `Bash`,
+`Read` and edit calls still go through forge's native guards, and the live
+cap check runs on every `PreToolUse` in both modes.
 
 ### `FORGE_MODE=warn` (default `enforce`)
 
-Any value other than `"warn"` or `"enforce"` prints one stderr line
-(`FORGE_MODE=<value> is neither "warn" nor "enforce"; behaving as enforce`)
-and behaves as `enforce` -- an unrecognized value must never silently
-relax enforcement.
+An unset `FORGE_MODE` means `enforce`. Any value other than `"warn"` or
+`"enforce"` prints one stderr line
+(`forge: FORGE_MODE="<value>" is neither "warn" nor "enforce"; behaving as enforce`)
+and behaves as `enforce`, so an unrecognized value never relaxes
+enforcement. `forge hooks install` writes `FORGE_MODE=warn` into each hook
+command unless given `--mode enforce`.
 
 **Forge never approves a command** (`hook_protocol.rs`), in either mode. A
 command that passes the guards gets no `permissionDecision`, so the client
@@ -360,41 +258,35 @@ blocking in both modes because their damage cannot be undone: force push,
 `git reset --hard`, `git clean`, and recursive deletes outside the project.
 A malformed hook payload is also still refused.
 
-**Routing** (`route::hook_outcome_for_agent`): a verdict that would have
-denied the dispatch instead allows it, with
-`additionalContext: "forge warn-only: would deny -- <reason>"` and no
-`updatedInput`; a verdict that would have rerouted the model instead
-allows it unchanged (no `updatedInput`), with
-`additionalContext: "forge warn-only: would route <subagent_type> to
-<model> (class <class>)"`; a verdict that was already a plain allow with
-no model opinion stays silent -- warn mode has nothing to report. The
-`task_dispatch` row for that dispatch still carries the *computed* routing
-`decision` (`"allow"`/`"deny"`), plus the new `mode` and `applied` fields
-(`docs/ledger.md`) -- `applied` is `false` whenever warn mode changed
-nothing about the live call.
+**Routing** (`route::hook_outcome_for_agent`): a verdict that would deny
+the dispatch instead allows it, with
+`additionalContext: "forge warn-only: would deny -- <reason>"`; a verdict
+that would set the model instead allows the call unchanged (no
+`updatedInput`), with
+`additionalContext: "forge warn-only: would route <subagent_type> to <model> (class <class>)"`;
+a plain allow with nothing to change stays silent. The dispatch's
+`task_dispatch` row still carries the computed `decision` (`"allow"`/`"deny"`)
+plus `mode` and `applied` ([ledger.md](ledger.md)); `applied` is `false`
+whenever warn mode left the verdict unapplied.
 
 **Live cap enforcement** (`cap_enforce.rs`): an over-cap verdict that would
-have denied the call instead allows it, once per agent, with
-`additionalContext: "forge warn-only: would deny -- over the <cap> token cap for class <class> (<billed> billed); continuing, this dispatch is recorded as over_cap"` (the enforce-mode text tells the agent to stop and write its report; warn mode must not, or the notice enforces by suggestion -- observed 2026-09-13 on the first live install: a sonnet agent read the warn-only notice and abandoned uncommitted work) (a new
-`deny_warned` flag on `LiveState`, persisted next to the existing `warned`
-flag, silences every call after the first). The 80%-of-cap warning and the
-`over_cap` fact recorded on the `SubagentStop` row are unchanged and
-independent of `FORGE_MODE` -- warn mode only ever downgrades what would
-have been a hard *deny*.
+deny the call instead allows it, once per agent, with
+`additionalContext: "forge warn-only: would deny -- over the <cap> token cap for class <class> (<billed> billed); continuing, this dispatch is recorded as over_cap"`.
+The enforce-mode text tells the agent to stop and write its report; the
+warn text must not, or the notice enforces by suggestion. The
+`deny_warned` flag in the live state silences every call after the first.
+The 80% warning and the `over_cap` fact on the `SubagentStop` row do not
+depend on `FORGE_MODE`; warn mode only downgrades what would have been a
+hard deny.
 
-### Installing `forge` standalone (no LLM monorepo, no Python dispatcher)
-
-Two commands, no hand edit of `.claude/settings.json`:
+## Installing
 
 ```
-cargo install --git https://github.com/mcpirate17/llm-forge --locked forge
-forge hooks install --host <project-root> --mode warn --standalone
+forge hooks install --host <project-root> --standalone
 ```
 
-`install` writes the `PreToolUse` (matcher `.*`) and `SubagentStop`
-entries — each command prefixed with `FORGE_MODE=warn
-FORGE_HOOK_STANDALONE=1` and the binary's absolute path, exactly the shape
-the old hand edit produced — while preserving every other entry and key in
-the file, and backs the previous settings up once (full story, including
-the warn→enforce flip, status and rollback: `docs/install.md`).
-
+This writes the `PreToolUse` (matcher `.*`) and `SubagentStop` entries,
+each prefixed with `FORGE_MODE` and `FORGE_HOOK_STANDALONE=1`, and keeps
+every other entry in the settings file. Without `--standalone` it installs
+all of forge's hook events. Status, uninstall, the backup file and the
+switch from warn to enforce are in [install.md](install.md).

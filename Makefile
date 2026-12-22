@@ -44,7 +44,7 @@ BASELINE_EXPIRES ?= $(shell $(UV) run python -c \
   'import tomllib; from conductor.project_paths import project_paths; \
    print(tomllib.loads(project_paths(".").policy_path.read_text(encoding="utf-8"))["baseline_expires"])')
 
-.PHONY: build install test test-install test-sandbox test-contract-registry test-python-contracts native gate candidate-review local-preview local-check local-verify \
+.PHONY: build install test test-install test-sandbox test-contract-registry test-python-contracts native gate candidate-review local-preview local-check local-verify docs-check hooks \
 	mutation-plan mutation-generate mutation-engine-run mutation-evidence \
 	mutation-canary mutation-coverage baselines baseline-jscpd baseline-pmd \
 	baseline-complexity baseline-vulture help
@@ -106,6 +106,12 @@ local-check:  ## Check the committed checkout before opening or merging a PR (fu
 
 local-verify:  ## Revalidate the latest source-bound full local-check receipt
 	CARGO_BUILD_JOBS="$(CARGO_BUILD_JOBS)" cargo +1.98.0 run --offline --locked --manifest-path Cargo.toml --bin forge -- verify --require-all
+
+docs-check:  ## Fail on dated, unlisted or oversized pages under docs/ and uncited files under research/
+	scripts/check-docs
+
+hooks:  ## Run docs-check before every commit in this clone (sets core.hooksPath to .githooks)
+	git config core.hooksPath .githooks
 
 gate:  ## The governance gate: config self-check plus the CI-identical review
 	@test -n "$(CONDUCTOR_REVIEW_GRANTS)" -a -n "$(CONDUCTOR_MUTATION_GIT)" -a -n "$(CONDUCTOR_MUTATION_GIT_SHA256)" -a -n "$(CONDUCTOR_MUTATION_GIT_BUILD_PROFILE)" -a -n "$(CONDUCTOR_MUTATION_GIT_BUILD_PROFILE_SHA256)" -a -n "$(CONDUCTOR_MUTATION_RUNNER_BUNDLE)" -a -n "$(CONDUCTOR_MUTATION_RUNNER_SHA256)" || { echo "Set operator review grants and pinned Git, Git build profile and mutation runner bundle paths and SHA-256 values"; exit 2; }

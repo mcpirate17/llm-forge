@@ -28,7 +28,7 @@ then execute binaries separately: the measurement tools sample `/proc` for
 competing compiler names at admission and between attempts. These checks refuse
 observed compilers but cannot establish continuous exclusion of compiler load.
 Historical results and their exact source/runtime identities are in
-[the measurement report](../../docs/native-product-value-measurements.md).
+[the measurement report](../../docs/performance.md).
 This portable package has a different source identity from the original external
 harness; do not assign historical measurements to its newly built executable.
 

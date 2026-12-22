@@ -1,228 +1,146 @@
-# Local agent messaging
+# Messaging and coordination
 
-`forge mailbox` is a durable local mailbox transport. It coordinates agents; receiving
-a message never authorizes an action or supplies a governance approval. Endpoints
-bind to loopback, registry tokens protect recipient writes, and sender names remain
-cooperative identity metadata within the local fleet trust domain.
+How several agents share one repository without stepping on each other: `forge mailbox` (durable local messages), `forge task` (durable tasks with leases, retries and receipts), `forge claim` (path ownership), `forge status` (health across them) and `forge clerk` (local clerical summaries).
 
-The registry lives at `<host>/.agents/a2a/agents.json`; each registered identity has
-`<identity>/store.sqlite`. `--state-dir` selects another existing registry. Keep
-registry tokens private. Provision identities explicitly with `init --name NAME
---port PORT`; serving one identity does not launch an AI agent.
+None of these starts an AI agent. A message, assignment or claim is coordination data, never approval for a gate, commit or command.
 
-## Inspect and acknowledge with Rust
+## Keeping messages cheap
 
-The inspection commands open the existing SQLite stores directly. They need no Python
-interpreter and perform no network operations:
+Every message read costs context, so send a pointer (a few lines plus a file path or task ID), not a document.
 
-```sh
-forge mailbox --host /path/to/project inbox --as-name recipient --compact --json
-forge mailbox --host /path/to/project show --as-name recipient MESSAGE_ID --json
-forge mailbox --host /path/to/project read --as-name recipient MESSAGE_ID
-forge mailbox --host /path/to/project history --as-name sender --limit 20
-```
+- Bodies may reach 262144 bytes.
+- `inbox` and `watch` show previews. Defaults: 8 messages, 140 characters each, 1200 in total. `watch` accepts 1-8, 32-320 and 256-10000. A batch that cannot fit fails without consuming messages.
+- Read a body only when the preview is not enough, with `show` (limit 1 MiB, `--max-bytes` up to 16 MiB; larger records are refused, not truncated).
+- Previews carry no source code.
 
-`inbox` uses the existing `bounded-a2a-inbox` JSON schema and bounds the number of
-messages, preview characters and total rendered characters. It does not mark
-messages read. `show` retrieves one complete message explicitly, with a default
-1 MiB limit (`--max-bytes`, maximum 16 MiB); larger records are refused rather
-than silently truncated. Use `--direction outbound` to inspect an outbound fact.
-`read` atomically acknowledges an unread inbound message; repeated acknowledgment
-returns the original durable acknowledgment and timestamp. A self-send's outbound
-record is preserved.
+## Mailbox
 
-`--state-dir` selects an existing alternative state directory. Inspection never
-creates a database or migrates its schema. Missing mailbox stores and corrupt
-stores produce errors for inbox, show and read. These commands can inspect a
-retained store after its registry entry is removed. `history` requires a registered
-identity and reports unavailable history when its store or event table is absent.
-Lifecycle and presentation state remain owned by the transport.
+Agents are identities in a per-host registry, `<host>/.agents/a2a/agents.json`, each with a store `<identity>/store.sqlite`. Endpoints bind to loopback, registry tokens guard writes to a recipient, and sender names are cooperative metadata within one local trust domain.
 
-## Resolve messages and retain evidence
+Each agent needs a name and a free loopback port. Forge has no built-in names or ports: the first `init` for a name must pass `--port`, and a registered name keeps its port.
 
 ```sh
-forge mailbox read --as-name recipient MESSAGE_ID
-forge mailbox resolve --as-name recipient MESSAGE_ID
-forge mailbox hold --as-name recipient MESSAGE_ID --reason 'Awaiting review'
-forge mailbox hold --as-name recipient MESSAGE_ID --clear
+forge mailbox --host /path/to/host init --name reviewer --port 18101
+forge mailbox --host /path/to/host init --name builder  --port 18102
 ```
 
-`resolve` requires an existing read acknowledgment and atomically records the
-resolved state. Repeating it returns the original resolution timestamp. Its
-receipt includes the message ID, sender and timestamp; normal lifecycle rows
-do not load or print message bodies. A legacy row without lifecycle metadata is
-reconstructed with pinned retention and content hashes, subject to a 1 MiB
-materialization limit. Larger legacy rows fail without changes.
-
-`hold` normalizes a 1–240 character reason or clears it explicitly. It requires
-existing lifecycle metadata; legacy messages remain pinned until migrated.
-Both commands affect only the inbound fact, including when a self-send also has
-an outbound row with the same ID. They preserve message content and do not
-create missing stores. Retention eligibility still requires the separate,
-explicit retention policy and operation.
-
-## Queue an outbound message with Rust
+An agent's own name comes from `--identity`/`--as-name`, then the `A2A_AGENT_NAME` environment variable, then the file `<host>/.agents/a2a/default_identity`. `--state-dir` selects another existing registry.
 
 ```sh
-forge mailbox --host /path/to/project enqueue --from-name sender --to recipient --body-file message.txt
-forge mailbox --host /path/to/project enqueue --from-name sender --to recipient --body 'Review is ready' --data-file coordination.json
+forge mailbox --host /path/to/host send --from-name builder --to reviewer --body 'Patch ready: notes/patch.md'
+forge mailbox --host /path/to/host inbox --as-name reviewer --unread --json
+forge mailbox --host /path/to/host show  --as-name reviewer MESSAGE_ID
+forge mailbox --host /path/to/host read  --as-name reviewer MESSAGE_ID
+forge mailbox --host /path/to/host resolve --as-name reviewer MESSAGE_ID
 ```
 
-`enqueue` records a durable outbound message and returns its message ID with a
-`queued` receipt. It performs no network operation. Both identities must already
-be registered, and the sender must have an initialized store with the current
-message, lifecycle and delivery-event tables. The command does not initialize or
-migrate a store.
+- `inbox` prints bounded JSON summaries (`bounded-a2a-inbox` schema) and marks nothing read.
+- `read` atomically acknowledges; repeating returns the original acknowledgment. `resolve` needs a prior `read`.
+- `hold --reason TEXT` (1-240 characters) or `--clear` pins a message against retention. `history` lists outbound delivery events without bodies.
+- Inspection never creates or migrates a store; missing or corrupt stores are errors. `read`, `resolve` and `hold` touch only the inbound record.
 
-Bodies are limited to 256 KiB of UTF-8; structured data is limited to 1 MiB.
-The receipt includes a bounded summary and digests, without full body or data
-fields. Inputs that exceed the limits fail before a message is written.
+### Delivery and retry
 
-The command uses the transport's sender lock and atomically writes the message,
-lifecycle metadata and delivery event. The existing dispatcher can then deliver
-queued messages in order. Structured `coordination-v2` payloads are validated
-before writing. A queued receipt is evidence of local storage; delivery requires
-a later successful transport receipt.
+`send` records the message, then makes one bounded attempt. `enqueue` only records it. `flush` retries queued messages.
 
-## Deliver through the transport
+- If the peer is unreachable the message stays queued; `--no-queue` makes `send` fail instead.
+- `--data-file` takes a JSON object of a supported A2A data kind (at most 1 MiB). `coordination-v2` payloads are validated first, and the recipient's Agent Card must advertise the protocol; there is no downgrade.
+- `--idempotency-key KEY` (1-256 bytes, per sender and recipient) makes an identical send reuse its message ID; different content under the key fails.
+- HTTP 408, 429 and 5xx stay queued: backoff from 250 ms to 60 s with jitter, honoring `Retry-After` up to an hour. Authentication, invalid payload and acknowledgment mismatch are terminal.
+- Order per recipient is kept. Delivery is at least once on the wire, stored once by message ID.
+
+`flush` takes `--as-name`, `--to`, `--max-messages` (default 100, at most 1000) and `--defer-busy`. Exit 3 means matching messages remain or, with `--defer-busy`, the sender lock was busy. Exit 2 is failure.
+
+### Supervise, serve, watch
 
 ```sh
-forge mailbox send --from-name sender --to recipient --body-file message.txt
-forge mailbox flush --as-name sender --max-messages 100
+forge mailbox --host /path/to/host supervise --as-name builder --duration 300 --serve
+forge mailbox --host /path/to/host watch --as-name reviewer --once --json
 ```
 
-Structured `coordination-v2` sends can queue while the peer is offline. A reachable
-peer that does not advertise the protocol is refused before a new send is recorded.
-Before queued delivery, the recipient's current Agent Card must advertise the
-protocol; incompatible peers and malformed replies produce terminal failure events.
-No protocol downgrade happens. Transport failures stay queued; `--no-queue` makes an
-unavailable send fail instead.
+- `supervise` retries delivery in the foreground for `--duration` 1-3600 s (default 300). It needs Linux. `--serve` owns a receiver only if none is running: a healthy endpoint is reused and never stopped, a foreign process on the port is reported and never displaced, and crashes get `--max-restarts` (default 3). SIGINT/SIGTERM exit 130. `<identity>/supervisor.json` records its state; `completed` means time elapsed, not that everything was delivered, so check `history`.
+- `serve` runs one identity's endpoint. `start --identity NAME` ensures a receiver, retries its queue and prints a bounded preview; receivers it starts expire after 86400 s.
+- `startup-hook --provider claude|codex|qwen|grok` is session-start hook output, installed by hook setup.
+- `watch` runs in the foreground for `--duration` (default 300) or one batch with `--once`, using inotify and a timer (`--interval` 5-3600, default 120). It starts no receiver or model. By default it marks IDs presented, which is not read; `--replay-unread` re-presents unread ones. A crash can repeat a batch, so deduplicate by message ID.
+- `peers` probes identities; `reap` removes one after `--consecutive-failures` (default 3) failed probes; `fleet --as-name NAME` is a read-only report.
+- `retention` previews resolved messages eligible for tombstoning (`--grace-hours` 48, `--limit` 100). `--apply` needs exactly one `--store` equal to `--as-name`. Held messages are not eligible.
 
-HTTP 408, 429 and 5xx responses stay queued even when their bodies are not JSON.
-Retry timing is durable in an auxiliary `outbound_retries` table, created on the
-first retry. Backoff starts at 250 ms, doubles to 60 seconds with deterministic
-per-message jitter (up to 25%), and honors `Retry-After` delta seconds or HTTP dates,
-bounded to one hour. An explicit flush does not override a future due time. A
-delayed head blocks later messages to that recipient, while other recipients can
-progress. There is no terminal retry-count threshold: transient failure retains
-the durable request for recovery. Authentication, invalid protocol, invalid payload
-and acknowledgment mismatches remain terminal failures.
+## Tasks
 
-Each sender has one delivery lock. Older messages to a recipient are retried first;
-new sends cannot overtake an undelivered backlog. A process interrupted between
-recording and delivery leaves `pending` evidence that the next flush retries with
-the same message ID. Receiver deduplication makes a lost acknowledgement safe to
-retry. Delivery is at least once over the wire and stored once by message ID.
-Identical inbound retries succeed; reusing an ID with a different sender, recipient,
-body or data fails without overwriting the original fact.
-
-Native `send`/`enqueue` accept `--idempotency-key KEY` (1–256
-bytes). The key is scoped to sender and recipient. An identical logical send reuses
-its existing ID and receipt; different content under that key fails. Keys should
-identify one operation, not a recurring thread. A new operation needs a new key.
-
-Within one flush, up to four recipients deliver concurrently. Each recipient has
-one in-flight message, preserving its order. Clients reuse connections, and each
-peer's Agent Card is fetched once per command and reused for that command's batch;
-the next command rereads the registry and capabilities. Sender locks still prevent
-concurrent flushes from overtaking one another.
-
-`flush` attempts at most `--max-messages` messages (default 100, maximum 1000), skips
-the rest of an unreachable recipient's backlog for that pass, and returns exit 3
-while matching pending/queued messages remain. Exit 2 signals an invalid invocation
-or execution failure. A delivered or rejected attempt updates the outbound fact and
-appends its delivery event in one SQLite transaction. `history` reads those events
-without exposing bodies, marking inbox messages read, or creating/migrating stores.
-
-## Bounded retry supervisor
+`forge task` is a SQLite task lifecycle, independent of any model or harness. State is in `<host>/.agents/forge/tasks.sqlite3`; logs and receipts in `.agents/forge/runs/ID/ATTEMPT/`. Creating or inspecting a task never runs a command.
 
 ```sh
-forge mailbox supervise --as-name sender \
-  --duration 300 --interval 5 --max-messages 100
+forge task create --host /path/to/host --id checks --title "Run focused checks" \
+  --owner agent-a --max-attempts 2 -- cargo test --locked
+forge task run --host /path/to/host checks --owner agent-a --timeout-seconds 60
+forge task show --host /path/to/host checks
 ```
 
-This native foreground command retries for a finite wall-clock budget. Duration
-is 1–3600 seconds; each flush child has a timeout of at most 15 seconds and at most
-the remaining budget. Queue contents survive timeouts and restarts. It does not run
-automatically when hooks are installed or a session starts.
+States: `queued`, `assigned`, `running`, `succeeded`, `failed`, `cancelled`. `--owner` makes a task `assigned`; otherwise use `assign`. The command after `--` is literal argv, no shell. `--depends-on ID` (repeatable) waits for success. Each start takes a lease and consumes one of `--max-attempts` (default 3); stale owners or attempts cannot heartbeat or finish a newer attempt. `--claim`, `--session`, `--message` link existing evidence; a linked claim must be active for the owner, and the task never creates or widens it.
 
-Idle supervisors reconcile once per 60 seconds and wake on
-mailbox database/WAL changes on Linux. Lifecycle state is written on a changed
-flush result and at most one idle heartbeat per minute, plus startup and final
-state. Active retry queues continue using `--interval` and durable due times.
-Idle cycles launch no flush process. Pending cycles use the same native executable
-with bounded stdout/stderr and a process group owned by the supervisor. A persistent
-read-only SQLite connection avoids self-generated open/close wakeups. The supervisor
-drains its own writes before checking pending work; later enqueues wake the directory
-watch. A lost event is reconciled by the finite timer. Inotify setup or directory
-invalidation errors fail visibly. This supervisor requires Linux.
+`run` renews its own lease (`--lease-seconds`, default 30), enforces `--timeout-seconds` (default 300, children included) and keeps `--log-bytes` (default 1048576) per stream. Nonzero exit, timeout, interruption or lost lease fails the attempt. The receipt (schema 2) path and SHA-256 are journaled. Linux 5.4+. The child's process group is stopped on timeout, cancel or SIGINT/SIGTERM. This is not a sandbox: a deliberately detached descendant can escape.
 
-Supervised flushes explicitly use `--defer-busy`: a sender lock held by another
-enqueue or flush leaves its queue untouched and returns exit 3 for a later retry.
-Ordinary `flush` retains its error on concurrent delivery unless this flag is set.
-SIGINT/SIGTERM cancels readiness waits and flushes through signalfd; pidfds report
-owned receiver exits without PID-reuse races. The bounded Agent Card preflight
-can take up to one second. A termination returns exit 130 with durable
-`interrupted` state. A timed-out delivery might already have reached its peer;
-the retained message ID makes the later retry deduplicable.
+Resource limits are opt-in; without them nothing is capped.
 
-## Notify consumers without idle scans
+| Flag | Effect |
+|---|---|
+| `--cpus N` | CPU quota for the process tree (min 0.01). |
+| `--memory-mib N` | Memory cap, swap disabled for that scope. |
+| `--max-load N` | Refuse to start above this one-minute load. |
+| `--gpu ID` | Expose one NVIDIA GPU (index or UUID); default is CPU-only. |
+| `--vram-mib N` | Require this much free VRAM at start; no reservation or cap. |
+
+`--cpus` and `--memory-mib` need a systemd user manager and delegated cgroup v2, else Forge refuses. `forge task resources` previews admission.
+
+External workers use the same lease protocol:
 
 ```sh
-forge mailbox watch --as-name recipient --json --interval 120 --duration 300
-forge mailbox watch --as-name recipient --once --json --replay-unread
+forge task start work --owner agent-a --lease-seconds 60      # prints the attempt number
+forge task heartbeat work --owner agent-a --attempt 1
+forge task finish work --owner agent-a --attempt 1 --receipt results/checks.json
+forge task fail work --owner agent-a --attempt 1 --reason "checks failed"
 ```
 
-Native `watch` uses Linux inotify on the mailbox directory, including WAL file
-replacement, and a finite reconciliation timer for missed notifications. It runs
-in the foreground for 1–3600 seconds (default 300), or emits at most one batch with
-`--once`. It requires an existing initialized store. Inotify failures, invalidated
-directories and unsafe lease paths are errors. One private identity lease prevents
-concurrent presentation consumers. No receiver, daemon or model starts.
+`finish --receipt` binds the file's bytes without judging its verdict. `retry --owner NAME` requeues a failed task or expired lease, refusing active leases, finished tasks and spent budgets. `run --resume` does the same and reruns the argv from the start, so commands must tolerate repetition: no checkpoints, no exactly-once. `cancel` stops a supervised command at its next lease check. `run-isolated` previews (omit `--execute`) or runs a command on an immutable Git tree under operator `--grants` JSON, leaving the journal untouched.
 
-By default watch drains bounded unpresented batches, then marks emitted IDs presented;
-presentation is distinct from read acknowledgment. `--replay-unread` recovers
-previously presented messages that were never read. Consumers must explicitly
-acknowledge durable processing with `read`, and can use replay after a crash.
-`--replay-unread` re-presents a bounded unread batch on reconciliation; use `--once`
-for one recovery batch. Presentation writes do not trigger a tight replay loop.
-Explicitly superseded informational messages with `requires_response=false` are
-coalesced out of the unpresented watch stream. Actionable requests remain visible;
-full inbox inspection and historical message facts are preserved.
+## Claims
 
-Each JSON batch is bounded by `--max-messages` (1–8), `--preview-chars` (32–320)
-and `--max-chars` (256–10000); the newline is separate. A batch that cannot fit
-fails without consuming messages. Output is nonblocking with a three-second
-backpressure deadline, capped by the remaining lifetime; SIGINT/SIGTERM interrupts
-the stream with exit 130. Broken or stalled output leaves the batch unpresented.
-Emission and SQLite acknowledgment cannot be one transaction: a crash after output
-but before acknowledgment can repeat a batch. Consumers can deduplicate by message ID.
+A claim says an owner is editing named paths. Claims live in `governance/` under the common Git directory, shared by linked worktrees. With `claude` or `codex` hooks, every edit needs one ([install](install.md)).
 
-Watch emits mailbox previews. Request source context explicitly with native tools,
-for example `forge graph --host /path/to/project refs --text 'src/example.rs::worker'
---max-bytes 600`, or inspect the named source through `forge code inspect`.
-The Python watch and its automatic graph-context attachment have been retired;
-source inspection remains an explicit native operation.
+```sh
+forge claim create --repo /path/to/host --justification "Fix the parser" src/parser.rs
+forge claim list --repo /path/to/host --compact --paths
+forge claim touch --repo /path/to/host --owner lane-a CLAIM_ID
+forge claim release --repo /path/to/host --owner lane-a CLAIM_ID
+```
 
-## Supervisor endpoint ownership
+- Paths are repository-relative files or directories (a directory covers everything under it). Traversal, globs, the root, `.github`, `conductor`, `research` and overlap with an active claim are refused. `--owner` defaults to `GOVERNANCE_OWNER`, else the worktree or branch name, and must match it; a vendor name is refused.
+- Defaults: `--expected-minutes 45`, `--max-minutes 60`; need `0 < expected <= maximum <= 120`. A claim ends at its maximum, after 45 idle minutes, or after 10 once past its expected time. Allowed hooked writes and `touch` refresh activity (at most once a minute), never the maximum.
+- `list` prints JSON with a digest (activity timestamps excluded); `--compact` is one line per claim; `--path` filters by overlap.
+- Changes take `governance/commit-review.lock` (CLI waits up to 30 s; the write hook 200 ms, then refuses the write). Symlinked, hard-linked, group- or other-writable lock files are refused. Claim and activity files are updated separately, not atomically.
 
-Add `--serve` to maintain this identity's endpoint for the supervisor lifetime.
-An already healthy endpoint is reused and never stopped. An endpoint the supervisor
-starts is stopped when the budget ends, a failure occurs, or SIGINT/SIGTERM arrives;
-unexpected exits have a bounded restart budget (`--max-restarts`, default 3).
-An invalid process occupying the port is reported, never displaced. Only one
-supervisor can hold an identity at a time. Permanent private lock files coordinate
-startup and supervision; they are never unlinked while another caller could use them.
-Forced termination such as SIGKILL cannot run cleanup. An owned receiver also has a
-finite lifetime rounded up from the remaining supervisor budget; the next invocation
-inspects any live endpoint instead of assuming ownership.
+## Status
 
-`<identity>/supervisor.json` records identity, PID, start/end/update timestamps,
-duration, cycle count, endpoint PID/start count, status, and the last flush summary. A
-`completed` supervisor means its requested time elapsed; it does **not** mean every
-peer recovered or every message was delivered. Inspect pending/queued counts and
-delivery history separately. Terminal rejections remain failed and are not retried.
+```sh
+forge status --host /path/to/host --json --check --verify-receipts
+```
 
-The `watch` CLI emits bounded inbox summaries for presentation; it does not deliver
-outbound queues. Session startup performs one sender-scoped flush and bounded preview.
-Fleet last-heard consumes the same compact JSON schema, never parses display text.
+Read-only: tasks, active claims, hook configuration, mailbox delivery counts, supervisor state and linked ledger totals (see [ledger](ledger.md)). It starts nothing, marks nothing read, creates no database and omits bodies. `--limit` (default 100) bounds output; JSON has total counts and a truncation flag.
+
+Warnings: expired leases, inactive linked claims, changed receipts, pending messages with no live supervisor. Broken state is an error, never a clean zero. Exit is nonzero for errors; `--check` also fails on warnings. `--verify-receipts` hashes receipts; otherwise only existence is checked. Hook configuration is reported unverified (see [install](install.md)). Ledger totals are session-level, not per-task cost.
+
+## Clerk
+
+`forge clerk` makes a bounded summary of explicit files with a local model. It never reviews, approves or writes source. Drafts are for human review.
+
+```sh
+forge clerk --host /path/to/host inventory notes/a.md
+LOCAL_AI_TASK=summary forge clerk --host /path/to/host draft notes/a.md --output summary.md
+forge clerk --host /path/to/host validate research/tmp/local_clerk/summary.md
+```
+
+- `inventory` and `validate` never contact a model.
+- `draft` needs `LOCAL_AI_TASK` = `notes`, `summary`, `organization` or `compaction`, and talks to Ollama at `OLLAMA_HOST` (default `http://127.0.0.1:11434`), loopback only, no credentials, redirects or proxies. Only `qwen3.5:9b` is admitted.
+- `--output` writes under `research/tmp/local_clerk/`, never replacing a file; otherwise stdout.
+- Sources must be under the host or a root in `CONDUCTOR_CLERK_ROOTS` (colon-separated; replaces the default extra roots `~/.claude/tasks`, `~/.codex/memories` and `~/Documents/CodexVault`; empty means host only). `.current_work.md` is refused.
+- Limits: 3 sources, 64 MiB each, 128 MiB total; first 64,000 bytes read, 2,400 characters used per source; prompt 4,000 characters; HTTP deadline at most 120 s; drafts at most 256,000 bytes. Sources are rehashed after inference and before publication; a changed source invalidates the draft.

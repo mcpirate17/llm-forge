@@ -71,7 +71,7 @@ client initializes and discovers lazily, reuses the connection and checks inputs
 before and after each call. It uses the shared confined process owner with bounded
 duplex I/O, a finite lifetime and explicit cleanup. Remote output stays untrusted;
 discovery cannot grant tools or paths. This slice does not enable networking or
-ambient credential forwarding. See [the operator contract](docs/native-harness.md#optional-outbound-mcp-tool).
+ambient credential forwarding. See [the operator contract](docs/harness.md#optional-outbound-mcp-tool).
 
 **Hooks.** Client-specific native adapters run automatic lifecycle/policy/context
 and telemetry work. They should return small summaries or references rather than
@@ -187,12 +187,8 @@ embedding endpoints remain real setup work. Native packaging does not complete
 that setup or imply runtime adoption.
 
 Measurements and migration receipts belong in focused documents rather than this
-component map: [value/evidence audit](docs/benefits.md),
-[performance methodology](docs/performance.md), [retrieval results](docs/native-code-retrieval-measurement.md),
-[migration/evidence status snapshot](docs/native-migration-evidence-status.md),
-[migration history](docs/native-migration-history.md), and its
-[archive](docs/native-migration-history-archive.md). Detailed interfaces are in
-[code tools](docs/native-code-tools.md), [graph context](docs/graph-context.md),
-[search](docs/native-code-search.md), [context](docs/native-context.md),
-[harness](docs/native-harness.md), [execution](docs/native-execution.md),
-[providers](docs/native-providers.md) and [local verification](docs/local-checks.md).
+component map: [performance results and method](docs/performance.md) and the
+[roadmap](docs/roadmap.md). Detailed interfaces are in
+[search and graph context](docs/search.md), [context](docs/context.md),
+[harness and execution](docs/harness.md), [install and providers](docs/install.md)
+and [local verification](docs/local-checks.md).
