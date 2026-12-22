@@ -152,10 +152,53 @@ fn module_function_and_nested_scopes_remain_independent_with_many_bindings() {
 
 #[test]
 fn the_waiver_on_the_loop_or_above_it_silences_the_loop() {
-    let above = "def f(x):\n    # guardrail: allow-python-loop: 3 layers\n    for i in range(len(x)):\n        pass\n";
-    let same = "def f(x):\n    for i in range(len(x)):  # guardrail: allow-python-loop: 3 layers\n        pass\n";
-    assert!(lines(above).is_empty());
-    assert!(lines(same).is_empty());
+    let waiver = "# guardrail: allow-python-loop: 3 layers";
+    let head = "def f(x: Tensor):\n";
+    let body = "        pass\n";
+    for (source, expected) in [
+        (format!("{head}    for r in x:\n{body}"), vec![2]),
+        (
+            format!("{head}    {waiver}\n    for r in x:\n{body}"),
+            vec![],
+        ),
+        (format!("{head}    for r in x:  {waiver}\n{body}"), vec![]),
+        (
+            format!("{head}    for r in x:\n        {waiver}\n{body}"),
+            vec![2],
+        ),
+        (
+            format!("{head}    {waiver}\n\n    for r in x:\n{body}"),
+            vec![4],
+        ),
+        (format!("for r in np.ones(3)[0]: pass  {waiver}\n"), vec![]),
+    ] {
+        assert_eq!(lines(&source), expected, "{source}");
+    }
+}
+
+#[test]
+fn an_array_is_followed_through_brackets_indexes_and_unpacking() {
+    for (body, expected) in [
+        ("for r in (t): pass", vec![3]),
+        ("for r in t[0]: pass", vec![3]),
+        ("a, (b, c) = torch.split(t)\n    for r in c: pass", vec![4]),
+        ("for i, v in pairs: t[i]", vec![3]),
+        ("return [r for r in t]", vec![3]),
+        ("return [i for i in range(n) if t[i]]", vec![3]),
+        ("return [t[k] for i in range(n)]", vec![]),
+        ("for i in range(n): t[k]", vec![]),
+    ] {
+        let source = format!("def f(n):\n    t = torch.zeros(n)\n    {body}\n");
+        assert_eq!(lines(&source), expected, "{source}");
+    }
+}
+
+#[test]
+fn an_inner_loop_or_lambda_is_not_charged_to_the_loop_around_it() {
+    let head = "def f(n):\n    t = torch.zeros(n)\n    for i in range(n):\n";
+    let inner = format!("{head}        for j in range(n):\n            t.item()\n");
+    assert_eq!(lines(&inner), [4]);
+    assert!(lines(&format!("{head}        later(lambda: t.item())\n")).is_empty());
 }
 
 #[test]

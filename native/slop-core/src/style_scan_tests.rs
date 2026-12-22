@@ -236,3 +236,129 @@ fn the_published_rule_list_matches_what_the_rules_emit() {
     }
     assert!(published.windows(2).all(|w| w[0] < w[1]), "list is sorted");
 }
+
+#[test]
+fn a_reason_beside_an_empty_body_explains_it_too() {
+    let rule = "dead/empty-function";
+    assert!(!fires("def f():\n    pass  # nothing to release\n", rule));
+    // Tool directives, debt labels, docstring text and the next function's comment are
+    // not reasons.
+    for source in [
+        "def f():\n    pass  # noqa\n",
+        "def f():\n    pass  # TODO finish\n",
+        "def f():\n    \"\"\"Doc\n    # heading\n    \"\"\"\n",
+        "def f():\n    pass\n# next\n",
+        "def f():  # nothing to release\n    pass\n",
+    ] {
+        assert!(fires(source, rule), "{source}");
+    }
+}
+
+#[test]
+fn a_yield_after_return_makes_an_empty_generator() {
+    let rule = "dead/unreachable-statement";
+    for source in [
+        "def f():\n    return\n    yield\n",
+        "def f():\n    raise E\n    yield 1  # pragma: no cover\n",
+    ] {
+        assert!(!fires(source, rule), "{source}");
+    }
+    for source in [
+        "def f():\n    return\n    yield\n    g()\n",
+        "def f():\n    return\n    g(1)\n",
+    ] {
+        assert!(fires(source, rule), "{source}");
+    }
+}
+
+#[test]
+fn comments_that_are_not_prose_are_never_judged() {
+    let rule = "comment/effort-narrative";
+    for quiet in [
+        "#!now we run it",
+        "# -- now we walk the list",
+        "# now we walk the list --",
+        "# now we read x[0]",
+        "# now we want a == b",
+        "# now we map a -> b",
+        "# now we take a @ b",
+        "# now we take a % b",
+        "# now we need a \u{2264} b",
+        "# now we match the 2026-08-02 output",
+    ] {
+        assert!(!fires(&format!("{quiet}\n"), rule), "{quiet}");
+    }
+    for judged in [
+        "# now we walk them all",
+        "# now we use 2026 things",
+        "# now we use 2026-later things",
+        "# now we use 2026-08 and later things",
+        "# now we use 2026-08-later things",
+        "# now we use 2026/08/02 things",
+    ] {
+        assert!(fires(&format!("{judged}\n"), rule), "{judged}");
+    }
+}
+
+#[test]
+fn stock_phrases_are_caught_anywhere_in_a_comment() {
+    assert!(fires(
+        "# Loop twice, as you can see\n",
+        "comment/effort-narrative"
+    ));
+    assert!(fires(
+        "# Limits are the same as before\n",
+        "comment/change-meta"
+    ));
+    assert!(!fires(
+        "# Limits are the same as beforehand\n",
+        "comment/change-meta"
+    ));
+}
+
+#[test]
+fn a_restatement_is_judged_against_the_next_line_of_code_only() {
+    let rule = "comment/trivial-restatement";
+    let code = "sum_totals = value\n";
+    for repeats in [
+        format!("other = 1\n# Sum totals\n{code}"),
+        format!("# Sum totals\n\n{code}"),
+        format!("# Sum totals\n\n# noqa\n{code}"),
+        format!("# Sum the totals\n{code}"),
+        "# Parse hunks\nparseHunks(x)\n".to_owned(),
+        "# Step2 totals\nstep2Totals = v\n".to_owned(),
+        "# HTTP server\nHTTP_server = v\n".to_owned(),
+    ] {
+        assert!(fires(&repeats, rule), "{repeats}");
+    }
+    for quiet in [
+        format!("x = 1  # sum totals\n{code}"),
+        format!("# Sum totals\n# for the caller\n{code}"),
+        format!("# Totals\n{code}"),
+        "sum_totals = 1\n# Sum totals\nx = 1\n".to_owned(),
+        "# Sum totals\n".to_owned(),
+    ] {
+        assert!(!fires(&quiet, rule), "{quiet}");
+    }
+}
+
+#[test]
+fn messages_quote_the_offender_and_shorten_long_ones() {
+    let message = |source: &str| scan_source("probe.py", source).unwrap().remove(0).message;
+    let tail = "a".repeat(80);
+    let fits = format!("now we {}", &tail[..65]);
+    assert!(message(&format!("# {fits}\n")).ends_with(&format!("{fits:?}")));
+    let shown = format!("now we {}...", &tail[..62]);
+    assert!(message(&format!("# {fits}a\n")).ends_with(&format!("{shown:?}")));
+    assert!(message("def stub():\n    pass\n").starts_with("stub() has no body"));
+}
+
+#[test]
+fn ordinary_functions_and_branches_are_quiet() {
+    assert!(rules("def f():\n    g()\n\ndef h():\n    x = 1\n").is_empty());
+    assert!(rules("if x:\n    y()\nelif z:\n    y()\n").is_empty());
+    assert_eq!(
+        rules("if x:\n    y()\nelif 0:\n    y()\n"),
+        ["dead/constant-condition:3"]
+    );
+}

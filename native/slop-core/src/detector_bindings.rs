@@ -38,41 +38,33 @@ fn inspect_paths(
     repo: Option<&str>,
     policy: &Policy<'_>,
 ) -> Result<Scan, String> {
-    if paths.len() > 256 {
-        return Err("detector accepts at most 256 files".into());
-    }
+    let relatives = paths
+        .iter()
+        .map(|raw| {
+            let path = Path::new(raw);
+            let shown = match repo {
+                Some(root) => path
+                    .strip_prefix(root)
+                    .map_err(|_| format!("detector path {raw} is outside repository {root}"))?,
+                None => path,
+            };
+            Ok(shown.to_string_lossy().replace('\\', "/"))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     let mut out = Scan::default();
-    let mut bytes = 0;
-    for raw in paths {
-        let path = Path::new(raw);
-        let relative = match repo {
-            Some(root) => path
-                .strip_prefix(root)
-                .map_err(|_| format!("detector path {raw} is outside repository {root}"))?,
-            None => path,
-        }
-        .to_string_lossy()
-        .replace('\\', "/");
-        let source = read_source(path)?;
-        bytes += source.len();
-        if bytes > 16 * MAX_SOURCE_BYTES {
-            return Err("detector exceeds 16 MiB input budget".into());
-        }
-        let scan = inspect(&relative, &source, policy)?;
+    each_source(paths, |index, source| {
+        let (raw, relative) = (&paths[index], &relatives[index]);
+        let scan = inspect(relative, source, policy)?;
         // Preserve the adapter's absolute locations; native source APIs use caller labels.
-        out.god_files.extend(
-            scan.god_files
-                .into_iter()
-                .map(|s| format!("{raw}{}", &s[relative.len()..])),
-        );
-        out.god_functions.extend(
-            scan.god_functions
-                .into_iter()
-                .map(|s| format!("{raw}{}", &s[relative.len()..])),
-        );
+        let absolute = |found: String| format!("{raw}{}", &found[relative.len()..]);
+        out.god_files
+            .extend(scan.god_files.into_iter().map(absolute));
+        out.god_functions
+            .extend(scan.god_functions.into_iter().map(absolute));
         out.fallbacks.extend(scan.fallbacks);
         out.unparsable.extend(scan.unparsable);
-    }
+        Ok(())
+    })?;
     Ok(out)
 }
 
@@ -113,18 +105,7 @@ pub fn audit_detector_scan(
 }
 
 #[pyfunction]
-pub fn fallback_scan_files(py: Python<'_>, paths: Vec<String>) -> PyResult<Py<PyList>> {
-    let findings = py
-        .detach(|| scan_paths(&paths))
-        .map_err(PyValueError::new_err)?;
-    let output = PyList::empty(py);
-    for finding in findings {
-        let row = PyDict::new(py);
-        row.set_item("path", finding.path)?;
-        row.set_item("line", finding.line)?;
-        row.set_item("rule", finding.rule)?;
-        row.set_item("message", finding.message)?;
-        output.append(row)?;
-    }
-    Ok(output.unbind())
+pub fn fallback_scan_files(py: Python<'_>, paths: Vec<String>) -> PyResult<Vec<Finding>> {
+    py.detach(|| scan_paths(&paths))
+        .map_err(PyValueError::new_err)
 }

@@ -251,3 +251,26 @@ fn an_empty_directory_indexes_to_nothing_rather_than_guessing() {
     assert!(idx.drivers_for("pkg/target.py").is_empty());
     assert!(idx.named_by("anything").is_empty());
 }
+
+#[test]
+fn a_relative_import_at_the_root_and_a_future_import_resolve() {
+    let t = Tree::new("root-relative");
+    t.write("test_a.py", "from .pkg import target\n");
+    t.write("test_b.py", "from . import target\n");
+    t.write("test_c.py", "from __future__ import annotations\n");
+    t.write("pkg/test_d.py", "from ..other import target\n");
+    let idx = build(t.path());
+    assert_eq!(idx.drivers_for("pkg/target.py"), ["test_a.py"]);
+    assert_eq!(idx.drivers_for("other/target.py"), ["pkg/test_d.py"]);
+    assert_eq!(
+        idx.drivers_for_dotted("__future__.annotations"),
+        ["test_c.py"]
+    );
+    for nameless in ["", ".target", "target"] {
+        assert!(idx.drivers_for_dotted(nameless).is_empty(), "{nameless}");
+    }
+    // pkg, pkg.target; other, other.target; __future__, __future__.annotations.
+    assert_eq!(idx.import_key_count(), 6);
+    // from, pkg, other, import, target, __future__, annotations.
+    assert_eq!(idx.name_key_count(), 7);
+}

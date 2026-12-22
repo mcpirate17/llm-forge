@@ -161,3 +161,47 @@ fn a_test_file_names_its_hosts_and_ids_on_purpose() {
         .iter()
         .any(|f| f.rule.starts_with("config/")));
 }
+
+#[test]
+fn only_a_whole_address_outside_a_named_binding_counts() {
+    let rule = "config/hardcoded-endpoint";
+    for quiet in [
+        "get('http://a b')\n",
+        "get('https://')\n",
+        "get('https:// ')\n",
+        "get(f'http://a.b/{x}')\n",
+        "URL = 'http://a.b'\n",
+    ] {
+        assert!(!fires(quiet, rule), "{quiet}");
+    }
+    for flagged in [
+        "get('http://a.b')\n",
+        "def f():\n    url = 'http://a.b'\n",
+        "fetch = lambda: get('http://a.b')\n",
+    ] {
+        assert!(fires(flagged, rule), "{flagged}");
+    }
+}
+
+#[test]
+fn a_test_path_is_known_by_its_name_or_folder() {
+    let fires_in = |path: &str| !scan_source(path, "get('http://a.b')\n").unwrap().is_empty();
+    for path in [
+        "test_a.py",
+        "x/a_test.py",
+        "x/conftest.py",
+        "tests/a.py",
+        "x/tests/a.py",
+    ] {
+        assert!(!fires_in(path), "{path}");
+    }
+    for path in [
+        "a.py",
+        "contest.py",
+        "latest/a.py",
+        "x/contests/a.py",
+        "test_x/a.py",
+    ] {
+        assert!(fires_in(path), "{path}");
+    }
+}

@@ -294,3 +294,59 @@ fn a_version_one_ledger_folds_and_a_malformed_one_fails() {
     let paths = [path.to_str().unwrap().to_owned()];
     assert!(backlog(&paths, &ledger.ledger(), &ledger.report(), false).is_err());
 }
+
+#[test]
+fn a_long_list_is_cut_and_says_how_much_is_left_out() {
+    let report = |functions: usize, rules: usize| {
+        let mut blocking = Vec::new();
+        for function in 0..functions {
+            for rule in 0..rules {
+                let (name, rule) = (format!("f{function}"), format!("r{rule}"));
+                blocking.push(finding("m.py", &name, "REACHABLE_BUT_UNTESTED", &rule));
+            }
+        }
+        let summary = Summary {
+            measured: vec![whole("m.py")],
+            blocking,
+            ..Summary::default()
+        };
+        fold_captured(&[summary], None, UNIX_EPOCH).unwrap().report
+    };
+    assert!(!report(40, 1).contains("more._"));
+    let cut = report(41, 1);
+    assert!(
+        cut.contains("## New (41)") && cut.contains("_...and 1 more._"),
+        "{cut}"
+    );
+    assert_eq!(cut.matches("- [ ]").count(), 40);
+    assert!(report(1, 3).contains("r0, r1, r2\n"));
+    assert!(report(1, 5).contains("r0, r1, r2 +2\n"));
+}
+
+#[test]
+fn a_fix_alone_is_news() {
+    let mut ledger = Ledger::new("fix-only");
+    first_sweep(&mut ledger);
+    ledger.fold(
+        Summary {
+            measured: vec![whole("other.py")],
+            ..Summary::default()
+        },
+        false,
+    );
+    let report = std::fs::read_to_string(ledger.report()).unwrap();
+    assert!(
+        report.contains("## Fixed since the last sweep (1)"),
+        "{report}"
+    );
+    assert!(!report.contains("Nothing new"), "{report}");
+}
+
+#[test]
+fn a_ledger_that_cannot_be_read_is_an_error_not_an_empty_one() {
+    let tree = Tree::new("backlog-unreadable");
+    tree.write("ledger.json/file", "");
+    let report = tree.path().join("report.md");
+    assert!(backlog(&[], &tree.path().join("ledger.json"), &report, false).is_err());
+    assert!(!report.exists());
+}

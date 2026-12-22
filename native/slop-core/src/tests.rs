@@ -106,7 +106,7 @@ fn keyword_argument_falls_back_to_its_default() {
 }
 
 #[test]
-fn parameter_is_pinned_at_every_use_but_the_signature_survives() {
+fn parameter_is_pinned_for_every_use_but_the_signature_survives() {
     let src = "def f(x, scale=1.0):\n    y = x * scale\n    return y + scale\n";
     let out = fire(src, "pin_parameter_to_default");
     assert_eq!(out.len(), 1);
@@ -114,7 +114,7 @@ fn parameter_is_pinned_at_every_use_but_the_signature_survives() {
     // mutant is killed for a reason that has nothing to do with the parameter.
     assert!(out[0].contains("def f(x, scale=1.0):"), "{}", out[0]);
     assert!(
-        out[0].contains("x * 1.0") && out[0].contains("y + 1.0"),
+        out[0].contains("    scale = (1.0)\n    y = x * scale\n"),
         "{}",
         out[0]
     );
@@ -136,7 +136,11 @@ fn pinning_ignores_attributes_and_keywords_of_the_same_name() {
         "keyword rewritten: {}",
         out[0]
     );
-    assert!(out[0].contains("x * 1.0"), "real use missed: {}", out[0]);
+    assert!(
+        out[0].contains("    scale = (1.0)\n    a = obj"),
+        "not pinned: {}",
+        out[0]
+    );
 }
 
 #[test]
@@ -445,4 +449,135 @@ fn a_module_scope_import_has_no_owning_function() {
     // module scope, it belongs to no function, and import_ablation covers it.
     let src = "import functools\n\ndef f(x):\n    return x\n";
     assert_eq!(quals(src, "drop_import"), vec![String::new()]);
+}
+
+// ---- regressions found by running ablated code ----
+
+/// The one ablation `rule` makes of `src`.
+fn only(src: &str, rule: &str) -> String {
+    let mut out = fire(src, rule);
+    assert_eq!(out.len(), 1, "{rule}: {out:?}");
+    out.remove(0)
+}
+
+#[test]
+fn a_pinned_parameter_is_assigned_where_the_body_starts() {
+    for (src, expected) in [
+        // Reassigned: a caller using the default must still get the list.
+        (
+            "def f(x=None):\n    if x is None:\n        x = []\n    return x\n",
+            "def f(x=None):\n    x = (None)\n    if x is None:\n        x = []\n    return x\n",
+        ),
+        // An inner function's own `x` is left alone.
+        (
+            "def f(x=1):\n    def g(x): return x\n    return g(7) + x\n",
+            "def f(x=1):\n    x = (1)\n    def g(x): return x\n    return g(7) + x\n",
+        ),
+        // After the docstring and comments, with the file's own indentation.
+        (
+            "def f(x: int = 1):\n\t'doc'\n\t# why\n\treturn x\n",
+            "def f(x: int = 1):\n\t'doc'\n\t# why\n\tx = (1)\n\treturn x\n",
+        ),
+        (
+            "def f(a, x=1): a(); return x\n",
+            "def f(a, x=1): x = (1); a(); return x\n",
+        ),
+        (
+            "def f(*, x=a +\n      b):\n    return x\n",
+            "def f(*, x=a +\n      b):\n    x = (a +\n      b)\n    return x\n",
+        ),
+    ] {
+        assert_eq!(only(src, "pin_parameter_to_default"), expected);
+    }
+    for src in [
+        "def f(x=1):\n    return a.x + g(x=2)\n",
+        "def f(x=1):\n    'doc'\n",
+        "def f(x=x):\n    return x\n",
+        "def f(a, x=a + 1):\n    return x\n",
+        "def f(x):\n    return x\n",
+    ] {
+        assert!(fire(src, "pin_parameter_to_default").is_empty(), "{src}");
+    }
+}
+
+#[test]
+fn a_kept_argument_keeps_its_meaning_among_operators() {
+    let g = "def g(v):\n    return v\n";
+    for (argument, kept) in [
+        ("a + b", "(a + b)"),
+        ("-a", "(-a)"),
+        ("a if b else c", "(a if b else c)"),
+        ("lambda: a", "(lambda: a)"),
+        ("not a", "(not a)"),
+        ("1", "(1)"),
+        ("a", "a"),
+        ("a.b[0](c)", "a.b[0](c)"),
+        ("(a, b)", "(a, b)"),
+        ("[a]", "[a]"),
+        ("'s'", "'s'"),
+    ] {
+        let src = format!("{g}y = g({argument}) ** 2\n");
+        assert_eq!(
+            only(&src, "drop_unary_call"),
+            format!("{g}y = {kept} ** 2\n")
+        );
+        let src = format!("y = np.where(c, {argument}, d) ** 2\n");
+        assert_eq!(only(&src, "drop_where"), format!("y = {kept} ** 2\n"));
+    }
+}
+
+#[test]
+fn rules_decline_what_they_cannot_judge() {
+    let g = "def g(a, b=1):\n    return a\n";
+    for (rule, src) in [
+        // A generator is one argument, not two.
+        ("drop_trailing_arg", format!("{g}g(v for v in xs)\n")),
+        ("drop_unary_call", format!("{g}g(v for v in xs)\n")),
+        ("drop_unary_call", format!("{g}g(1, 2)\n")),
+        ("drop_unary_call", format!("{g}g(1, b=2)\n")),
+        ("drop_unary_call", format!("{g}g(*xs)\n")),
+        ("drop_unary_call", format!("{g}g(\n    a +\n    b)\n")),
+        ("drop_unary_call", format!("{g}x.g(1)\n")),
+        ("drop_where", "somewhere(c, a, b)\n".into()),
+        ("drop_where", "where(c, a)\n".into()),
+        ("drop_where", "where(c, a, b, *d)\n".into()),
+        ("drop_normalisation", "y = v * v.norm()\n".into()),
+        ("drop_normalisation", "y = v / v.sum()\n".into()),
+        ("drop_raise_guard", "if a:\n    b()\n".into()),
+        ("drop_raise_guard", "if a:\n    b()\n    raise c\n".into()),
+        (
+            "drop_raise_guard",
+            "if a:\n    raise c\nelse:\n    b()\n".into(),
+        ),
+        ("drop_expression_statement", "a = b()\n".into()),
+        ("drop_expression_statement", "a.b\n".into()),
+        ("drop_expression_statement", "a(), b()\n".into()),
+        ("flip_boolean_default", "def f(a=1): pass\n".into()),
+        (
+            "ablate_function_to_none",
+            "def f():\n    'doc'\n    # later\n    pass\n".into(),
+        ),
+        ("ablate_function_to_none", "def f(): return 1234\n".into()),
+    ] {
+        assert!(fire(&src, rule).is_empty(), "{rule}: {src}");
+    }
+}
+
+#[test]
+fn rules_see_past_comments_and_types() {
+    let raise = "if a:\n    raise b\n    # never\n";
+    assert!(only(raise, "drop_raise_guard").starts_with("pass"));
+    let call = "def g(a, b=1):\n    return a\ng(\n    1,  # one\n    2,\n)\n";
+    assert!(!only(call, "drop_trailing_arg").contains("2"));
+    let typed = "def f(a: bool = False): pass\n";
+    assert_eq!(
+        only(typed, "flip_boolean_default"),
+        "def f(a: bool = True): pass\n"
+    );
+    let body = "def f(): return 12345\n";
+    assert!(only(body, "ablate_function_to_none").contains("return None"));
+    let mixed = "def f():\n    pass\n    a()\n    'text'\n";
+    assert!(only(mixed, "ablate_function_to_none").contains("return None"));
+    assert_eq!(only("a.b(c)\n", "drop_expression_statement"), "pass\n");
+    assert_eq!(only("y = v / v.norm()\n", "drop_normalisation"), "y = v\n");
 }

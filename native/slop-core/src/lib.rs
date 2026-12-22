@@ -21,6 +21,7 @@ pub mod equivalence_runtime;
 pub mod file_families;
 #[cfg(feature = "python")]
 pub mod file_profiles;
+pub mod findings;
 pub mod gate;
 pub mod gate_report;
 pub mod gate_types;

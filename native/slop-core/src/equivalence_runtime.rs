@@ -62,9 +62,7 @@ pub struct ResultRow {
 }
 fn measurement<S: serde::Serializer>(value: &Option<f64>, s: S) -> Result<S::Ok, S::Error> {
     match value {
-        Some(x) if x.is_nan() => s.serialize_str("nan"),
-        Some(x) if *x == f64::INFINITY => s.serialize_str("inf"),
-        Some(x) if *x == f64::NEG_INFINITY => s.serialize_str("-inf"),
+        Some(x) if !x.is_finite() => s.serialize_str(&crate::gate_report::sci(*x)),
         _ => value.serialize(s),
     }
 }
@@ -119,27 +117,27 @@ fn over_budget(row: &mut ResultRow, budget: &Budget) {
     row.max_diff_amplified = None;
     row.amplifier = None;
 }
+/// The worst difference over the recorded calls, and how many could be compared. It
+/// stops at the first one past `noise`, which settles the construct as live.
 fn recorded(
     guest: &mut impl Guest,
     budget: &mut Budget,
     noise: f64,
-) -> Result<(f64, usize, bool), String> {
+) -> Result<(f64, usize), String> {
     let (mut worst, mut usable) = (0.0_f64, 0);
     for call in 0..guest.call_count() {
         if budget.expired() {
             break;
         }
         if let Some(diff) = guest.compare(call, None, false, true)? {
-            if diff > worst {
-                worst = diff;
-            }
+            worst = worst.max(diff);
             usable += 1;
             if worst > noise {
-                return Ok((worst, usable, true));
+                break;
             }
         }
     }
-    Ok((worst, usable, false))
+    Ok((worst, usable))
 }
 fn amplified(
     guest: &mut impl Guest,
@@ -220,7 +218,7 @@ fn one(
         out.detail = error;
         return Ok(out);
     }
-    let (difference, usable, settled) = recorded(guest, budget, noise)?;
+    let (difference, usable) = recorded(guest, budget, noise)?;
     out.max_diff_recorded = Some(difference);
     out.usable_calls = usable;
     if budget.cut {
@@ -234,9 +232,7 @@ fn one(
     }
     if difference > noise {
         out.verdict = "LIVE";
-        if settled {
-            out.detail = format!("stopped after {usable} of {} recorded calls once the difference passed the {noise} noise floor; the construct is live either way, so max_diff_recorded is a lower bound", out.calls_seen);
-        }
+        out.detail = format!("stopped after {usable} of {} recorded calls once the difference passed the {noise} noise floor; the construct is live either way, so max_diff_recorded is a lower bound", out.calls_seen);
         return Ok(out);
     }
     let (difference, label) = amplified(guest, Some(&mut *budget), false, true)?;
@@ -293,6 +289,7 @@ pub fn probe(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
     struct Fake {
         recorded: Option<f64>,
         effect: f64,
@@ -397,15 +394,157 @@ mod tests {
             cut: false,
             seconds: Some(0.1),
         };
+        assert_eq!(
+            serde_json::to_value(row(&rules[0], &guest)).unwrap()["max_diff_control"],
+            json!(null)
+        );
         let result = one(&source, &rules[0], &mut guest, &mut budget, 1e-6).unwrap();
         assert_eq!(result.verdict, "OVER_BUDGET");
         assert!(result.max_diff_recorded.is_none());
         let mut result = row(&rules[0], &guest);
         result.max_diff_amplified = Some(f64::INFINITY);
+        result.max_diff_recorded = Some(f64::NAN);
+        result.max_diff_control = Some(0.5);
+        let shown = serde_json::to_value(&result).unwrap();
+        assert_eq!(shown["max_diff_amplified"], "inf");
+        assert_eq!(shown["max_diff_recorded"], "nan");
+        assert_eq!(shown["max_diff_control"], 0.5);
+        result.max_diff_control = Some(f64::NEG_INFINITY);
         assert_eq!(
-            serde_json::to_value(result).unwrap()["max_diff_amplified"],
-            "inf"
+            serde_json::to_value(&result).unwrap()["max_diff_control"],
+            "-inf"
         );
+    }
+    /// Runs the function for real on one number, so each verdict is earned.
+    struct Clamp {
+        inputs: Vec<f64>,
+        compiled: Vec<bool>,
+    }
+    impl Guest for Clamp {
+        fn call_count(&self) -> usize {
+            self.inputs.len()
+        }
+        fn dropped(&self) -> &[String] {
+            &[]
+        }
+        fn compile(&mut self, _: &str, _: &str, _: &str, decorated: bool) -> Result<(), String> {
+            self.compiled.push(decorated);
+            Ok(())
+        }
+        fn compare(
+            &mut self,
+            call: usize,
+            plan: Option<(&str, f64, bool)>,
+            control: bool,
+            _: bool,
+        ) -> Result<Option<f64>, String> {
+            let x = self.inputs[call] * plan.map_or(1.0, |(_, factor, _)| factor);
+            Ok(Some(if control { 0.0 } else { x.max(0.0) - x }))
+        }
+    }
+    #[test]
+    fn a_clamp_is_live_reachable_or_noise_by_the_numbers_that_reach_it() {
+        let (source, rules) = fixture();
+        let clamp = rules.iter().find(|a| a.rule == "drop_clamp_min").unwrap();
+        let sweep = |inputs: &[f64], noise: f64| {
+            let mut guest = Clamp {
+                inputs: inputs.to_vec(),
+                compiled: vec![],
+            };
+            let rows = probe(
+                &source,
+                std::slice::from_ref(clamp),
+                &mut guest,
+                noise,
+                None,
+            )
+            .unwrap();
+            assert_eq!((rows.len(), guest.compiled), (1, vec![false]));
+            rows.into_iter().next().unwrap()
+        };
+        let reachable = sweep(&[1.0, 2.0], 0.5);
+        assert_eq!(reachable.verdict, "REACHABLE_BUT_UNTESTED");
+        assert_eq!(reachable.amplifier.as_deref(), Some("neg"));
+        assert_eq!(reachable.max_diff_amplified, Some(2.0));
+        assert_eq!(
+            (reachable.usable_calls, reachable.max_diff_recorded),
+            (2, Some(0.0))
+        );
+        let live = sweep(&[1.0, -2.0, -9.0], 0.5);
+        assert_eq!((live.verdict, live.usable_calls), ("LIVE", 2));
+        assert_eq!(live.max_diff_recorded, Some(2.0));
+        assert!(live
+            .detail
+            .starts_with("stopped after 2 of 3 recorded calls"));
+        // Every difference here is at most the noise, and one that equals it is still noise.
+        let noise = sweep(&[-0.5, 0.0], 5e5);
+        assert_eq!(
+            (noise.verdict, noise.usable_calls),
+            ("WITHIN_NUMERIC_NOISE", 2)
+        );
+        let exact = sweep(&[-0.5, 0.0], 0.5);
+        assert_eq!(exact.verdict, "REACHABLE_BUT_UNTESTED");
+        assert_eq!(
+            (exact.max_diff_recorded, exact.usable_calls),
+            (Some(0.5), 2)
+        );
+        assert_eq!(sweep(&[0.0], 0.0).verdict, "NO_DIFFERENCE_OBSERVED");
+    }
+    #[test]
+    fn the_first_plan_to_show_the_worst_difference_is_named() {
+        let (source, rules) = fixture();
+        let mut guest = Fake {
+            recorded: Some(0.0),
+            effect: 0.1,
+            control: 0.02,
+            calls: 1,
+            dropped: vec![],
+        };
+        let rows = probe(&source, &rules, &mut guest, 1e-6, None).unwrap();
+        assert_eq!(rows.len(), rules.len());
+        assert_eq!(rows[0].amplifier.as_deref(), Some("x1e3"));
+        assert!(rows[0]
+            .detail
+            .starts_with("the unmodified function disagrees with itself"));
+        guest.calls = 0;
+        let rows = probe(&source, &rules, &mut guest, 1e-6, None).unwrap();
+        assert!(rows
+            .iter()
+            .all(|r| r.verdict == "NOT_EXERCISED" && r.detail.is_empty()));
+    }
+    #[test]
+    fn noise_must_be_a_real_threshold() {
+        let (source, rules) = fixture();
+        let mut guest = Clamp {
+            inputs: vec![1.0],
+            compiled: vec![],
+        };
+        for (noise, accepted) in [
+            (0.0, true),
+            (-1e-9, false),
+            (f64::NAN, false),
+            (f64::INFINITY, false),
+        ] {
+            assert_eq!(
+                probe(&source, &rules, &mut guest, noise, None).is_ok(),
+                accepted,
+                "{noise}"
+            );
+        }
+    }
+    #[test]
+    fn only_a_decorator_is_measured_against_the_decorated_function() {
+        let source = "@cache\ndef f(x):\n    return x.clamp_min(0)\n";
+        let chosen = ablation::select(None, &[]).unwrap();
+        let rules = ablation::collect(source, &chosen).unwrap();
+        let mut guest = Clamp {
+            inputs: vec![1.0],
+            compiled: vec![],
+        };
+        probe(source, &rules, &mut guest, 1e-6, None).unwrap();
+        let expected: Vec<bool> = rules.iter().map(|a| a.rule == "drop_decorator").collect();
+        assert!(expected.contains(&true) && expected.contains(&false));
+        assert_eq!(guest.compiled, expected);
     }
     #[test]
     fn jitter_from_another_construct_sets_the_function_floor() {
@@ -422,8 +561,20 @@ mod tests {
         first.max_diff_amplified = Some(0.1);
         let mut second = row(&rules[0], &guest);
         second.max_diff_control = Some(0.02);
-        let mut rows = [first, second];
+        let mut clears = first.clone();
+        clears.max_diff_amplified = Some(5.0);
+        let mut live = first.clone();
+        live.verdict = "LIVE";
+        let mut rows = [first, second, clears, live];
         pool_jitter(&mut rows);
-        assert_eq!(rows[0].verdict, "NONDETERMINISTIC");
+        assert_eq!(
+            rows.map(|row| row.verdict),
+            [
+                "NONDETERMINISTIC",
+                "NOT_EXERCISED",
+                "REACHABLE_BUT_UNTESTED",
+                "LIVE"
+            ]
+        );
     }
 }

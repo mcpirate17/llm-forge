@@ -53,7 +53,10 @@ pub struct Diff {
     pub fixed: Vec<String>,
 }
 
-/// A short, stable content hash. FNV-1a over the identity fields, hex.
+/// A short, stable content hash over the identity fields, hex.
+///
+/// It has the shape of FNV-1a, but its multiplier is not the FNV prime (that is
+/// `0x100_0000_01b3`). Saved ledgers hold these ids, so the number must stay as it is.
 ///
 /// Not cryptographic and does not need to be: it identifies a row in a backlog the
 /// repository owns, and a collision costs one merged report line.
@@ -100,9 +103,7 @@ pub fn aggregate(findings: &[Finding]) -> Vec<Item> {
             entry.rules.push(f.rule.clone());
         }
         // The earliest line in the function is the one to open the editor at.
-        if f.line < entry.line {
-            entry.line = f.line;
-        }
+        entry.line = entry.line.min(f.line);
     }
     let mut items: Vec<Item> = by_key.into_values().collect();
     for item in &mut items {

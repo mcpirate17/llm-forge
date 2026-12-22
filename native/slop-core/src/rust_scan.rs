@@ -19,12 +19,10 @@ use std::fs;
 use std::path::PathBuf;
 
 #[cfg(feature = "python")]
-use pyo3::exceptions::PyValueError;
-#[cfg(feature = "python")]
-use pyo3::prelude::*;
-#[cfg(feature = "python")]
-use pyo3::types::{PyDict, PyList};
+use pyo3::{exceptions::PyValueError, prelude::*};
 use tree_sitter::{Node, Parser, Tree};
+
+use crate::findings::Finding;
 
 /// Escape hatches, spelled like the ones style_scan.rs and detector_scan.rs
 /// already honour.
@@ -40,15 +38,6 @@ const PANICKING_METHODS: &[&str] = &["unwrap", "unwrap_err"];
 const STUB_MACROS: &[&str] = &["todo", "unimplemented"];
 
 pub const RULES: &[&str] = &["failure/rust-unwrap", "dead/rust-stub"];
-
-/// A line-addressed rule violation, ordered the way the gate prints it.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
-pub struct RustFinding {
-    pub path: String,
-    pub line: usize,
-    pub rule: &'static str,
-    pub message: String,
-}
 
 /// A source file plus the line index the opt-out lookup walks.
 struct Source<'a> {
@@ -72,24 +61,13 @@ impl<'a> Source<'a> {
     /// above it. Both spellings are wanted: the reason fits on the line for a
     /// one-liner, and above it when it takes a sentence.
     fn opted_out(&self, line: usize, marker: &str) -> bool {
-        if line == 0 || line > self.lines.len() {
-            return false;
-        }
-        if self.lines[line - 1].contains(marker) {
-            return true;
-        }
-        let mut above = line - 1;
-        while above > 0 {
-            let text = self.lines[above - 1].trim_start();
-            if !text.starts_with("//") {
-                return false;
-            }
-            if text.contains(marker) {
-                return true;
-            }
-            above -= 1;
-        }
-        false
+        let (above, from) = self.lines.split_at(line - 1);
+        from[0].contains(marker)
+            || above
+                .iter()
+                .rev()
+                .take_while(|text| text.trim_start().starts_with("//"))
+                .any(|text| text.contains(marker))
     }
 }
 
@@ -183,8 +161,8 @@ fn violation(node: Node, source: &Source) -> Option<(usize, &'static str, String
 ///
 /// Attributes are siblings of the item they decorate in this grammar, so the
 /// walk carries the run of attributes it has just passed and hands them to the
-/// next `fn` or `mod` it reaches.
-fn walk(node: Node, source: &Source, relative: &str, in_test: bool, out: &mut Vec<RustFinding>) {
+/// next item it reaches. An inner attribute covers everything after it.
+fn walk(node: Node, source: &Source, relative: &str, mut in_test: bool, out: &mut Vec<Finding>) {
     if !in_test {
         if let Some((line, rule, message)) = violation(node, source) {
             let marker = if rule == "failure/rust-unwrap" {
@@ -193,7 +171,7 @@ fn walk(node: Node, source: &Source, relative: &str, in_test: bool, out: &mut Ve
                 ALLOW_STUB
             };
             if !source.opted_out(line, marker) {
-                out.push(RustFinding {
+                out.push(Finding {
                     path: relative.to_string(),
                     line,
                     rule,
@@ -206,17 +184,20 @@ fn walk(node: Node, source: &Source, relative: &str, in_test: bool, out: &mut Ve
     let mut cursor = node.walk();
     for child in node.named_children(&mut cursor) {
         match child.kind() {
-            "attribute_item" | "inner_attribute_item" => {
-                pending = pending || marks_test(source.text(child));
+            "attribute_item" => {
+                pending |= marks_test(source.text(child));
+                continue;
+            }
+            "inner_attribute_item" => {
+                in_test |= marks_test(source.text(child));
                 continue;
             }
             // A comment between an attribute and its item does not end the run.
             "line_comment" | "block_comment" => continue,
             _ => {}
         }
-        let gated = matches!(child.kind(), "function_item" | "mod_item") && pending;
+        walk(child, source, relative, in_test || pending, out);
         pending = false;
-        walk(child, source, relative, in_test || gated, out);
     }
 }
 
@@ -225,13 +206,11 @@ fn walk(node: Node, source: &Source, relative: &str, in_test: bool, out: &mut Ve
 /// A source the grammar cannot parse is an error rather than an empty result: a
 /// scanner that silently reports nothing for the file most likely to be broken
 /// is worse than no scanner at all.
-pub fn scan_source(text: &str, relative: &str) -> Result<Vec<RustFinding>, String> {
-    if text.len() > crate::source::MAX_SOURCE_BYTES || text.contains('\0') {
-        return Err("Rust source exceeds size/NUL bound".into());
-    }
+pub fn scan_source(text: &str, relative: &str) -> Result<Vec<Finding>, String> {
+    crate::source::check_bounds(text).map_err(|e| format!("rust scan {relative}: {e}"))?;
     let source = Source::new(text);
     let tree = parse_rust(text).ok_or_else(|| format!("rust scan cannot parse {relative}"))?;
-    crate::source::validate_tree(text, &tree).map_err(|e| format!("rust scan {relative}: {e}"))?;
+    crate::source::validate_tree(&tree).map_err(|e| format!("rust scan {relative}: {e}"))?;
     let mut out = Vec::new();
     walk(tree.root_node(), &source, relative, false, &mut out);
     Ok(out)
@@ -239,8 +218,8 @@ pub fn scan_source(text: &str, relative: &str) -> Result<Vec<RustFinding>, Strin
 
 /// Findings for `paths`, sorted, so a caller merging several scanners can print
 /// one pass down each file rather than one pass per scanner.
-pub fn scan_paths(paths: &[String]) -> Result<Vec<RustFinding>, String> {
-    let mut rows: Vec<RustFinding> = Vec::new();
+pub fn scan_paths(paths: &[String]) -> Result<Vec<Finding>, String> {
+    let mut rows: Vec<Finding> = Vec::new();
     for raw in paths {
         let relative = raw.replace('\\', "/");
         if is_test_file(&relative) {
@@ -259,18 +238,8 @@ pub fn scan_paths(paths: &[String]) -> Result<Vec<RustFinding>, String> {
 /// `scan_paths` as the gate's Rust style check calls it.
 #[cfg(feature = "python")]
 #[pyfunction]
-pub fn rust_scan_files(py: Python<'_>, paths: Vec<String>) -> PyResult<Py<PyList>> {
-    let rows = scan_paths(&paths).map_err(PyValueError::new_err)?;
-    let out = PyList::empty(py);
-    for finding in rows {
-        let row = PyDict::new(py);
-        row.set_item("path", finding.path)?;
-        row.set_item("line", finding.line)?;
-        row.set_item("rule", finding.rule)?;
-        row.set_item("message", finding.message)?;
-        out.append(row)?;
-    }
-    Ok(out.unbind())
+pub fn rust_scan_files(paths: Vec<String>) -> PyResult<Vec<Finding>> {
+    scan_paths(&paths).map_err(PyValueError::new_err)
 }
 
 /// The rule names this scanner can emit, so the caller's published list and the
